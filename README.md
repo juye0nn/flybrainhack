@@ -28,6 +28,27 @@ python run_dog.py                # real Bittle on USB + Petoi AI vision module (
 At the prompt: `v` = what the camera sees, `h` = remember home, `m` = wander, `g` = go home, `q` = quit.
 Maps of each run: `logs/runs/<time>/map.png`.
 
+Compass choice: the robot uses the **starter kit's compass, upgraded** by default
+(`--compass kit`); add `--compass ours` for our own EPG-ring rewrite.
+
+### What comes from the starter kit, what is ours
+
+| Part | From | File |
+|---|---|---|
+| Compass network: 151 neurons (EPG, PEN_a, PEN_b, PEG, Delta7), FlyWire weights, fitted scalars | **starter kit** (`flybrain_models.compass.RingAttractor`), unchanged inside | `starter-kit/` (fetched by `setup.sh`) |
+| Compass upgrade: integrate IMU yaw rate into a heading and feed it to the kit network as its cue every step; ring-neuron vision nudges that heading | ours, a subclass of the kit class | `homing/kit_compass.py` |
+| Bittle serial/Bluetooth link, IMU reading, mock robot | **starter kit** (`flybrain_edge.bittle`) | `starter-kit/` |
+| Ring neurons (ER1/ER2/ER4d/ER4m) -> EPG synapses from FlyWire, visual compass learning | ours | `homing/fly.py`, `homing/data/ring_epg.npz` |
+| Path integration (home vector), home memory, skill controller | ours | `homing/fly.py`, `homing/agent.py` |
+| Alternative compass: our rewrite of the EPG ring | ours | `homing/fly.py` (`--compass ours`) |
+
+Why the upgrade: the kit's own benchmark shows its network cannot keep heading from angular
+velocity alone (85 deg error, `compass_benchmark.json`; our check: 65 deg median over 42 s of
+turning), but it follows a heading cue to ~11 deg. With the upgrade (yaw rate in, nothing else)
+the median error is 13 deg. In the simulator the benchmark tables below were made with our
+rewrite (`--compass ours`), which held heading better (1-3 deg drift); the kit-based compass has
+not been benchmarked on the full homing task.
+
 ## Results in one page
 
 **The fly model** (`homing/fly.py`): 107 visual ring neurons -> 47 EPG compass neurons (FlyWire

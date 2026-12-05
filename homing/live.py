@@ -210,9 +210,11 @@ class TruthTracker:
         return None
 
 
-def make_nav(name):
+def make_nav(name, compass="kit"):
     from .baselines import CNNPlace, DeadReckoning, ORBSnapshot
     from .fly import FlyNavigator
+    if name == "fly":
+        return FlyNavigator(kernel="kit" if compass == "kit" else "profile")
     return {"fly": FlyNavigator, "dead_reckoning": DeadReckoning, "orb_snapshot": ORBSnapshot,
             "cnn_place": CNNPlace}[name]()
 
@@ -220,6 +222,8 @@ def make_nav(name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot", "cnn_place"])
+    ap.add_argument("--compass", default="kit", choices=["kit", "ours"],
+                    help="kit = starter kit's compass, upgraded (default); ours = our EPG ring rewrite")
     ap.add_argument("--eye", default="frame", choices=["frame", "module"])
     ap.add_argument("--cam", default="0", help="webcam index, stream URL, or http://<xiao-ip>/capture")
     ap.add_argument("--flip", action="store_true", help="camera upside down / vision module left-right swapped")
@@ -237,7 +241,10 @@ def main():
     ap.add_argument("--script", help="run these keys without prompting, e.g. 'hmg'")
     a = ap.parse_args()
 
-    nav = make_nav(a.nav)
+    nav = make_nav(a.nav, a.compass)
+    if a.nav == "fly":
+        print("compass:", "starter kit RingAttractor, upgraded (homing/kit_compass.py)" if a.compass == "kit"
+              else "our FlyWire EPG ring (homing/fly.py)")
     if a.dry_run:
         io = DryIO()
         eye_name = "sim"

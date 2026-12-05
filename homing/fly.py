@@ -282,7 +282,11 @@ class FlyNavigator:
             "fly_" + (wiring if wiring != "connectome" else "epg_" + kernel)
         data = load_data()
         self.ring = RingNeurons(data, strip, seed)
-        self.compass = EPGCompass(data, k_vis=k_vis, kernel=kernel, seed=seed)
+        if kernel == "kit":           # the starter kit's compass, upgraded (kit_compass.py)
+            from .kit_compass import KitCompass
+            self.compass = KitCompass(data, k_vis=k_vis)
+        else:
+            self.compass = EPGCompass(data, k_vis=k_vis, kernel=kernel, seed=seed)
         self.syn = RingToEPG(data, self.ring, self.compass, wiring, seed)
         self.pi = PathIntegrator()
         self.mem = HomeMemory()
