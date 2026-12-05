@@ -88,17 +88,17 @@ def run_trial(nav_name, scenario, seed, n_out=40, trace=False):
     rng = np.random.default_rng(seed)
     room = Room(seed % 5)
     p = DogParams.random(rng)
-    if scenario == "gyro_drift":
+    if "gyro_drift" in scenario:            # also cards_gyro_drift (hybrid_bench)
         p.gyro_bias = math.radians(3.0) * rng.choice([-1, 1])
     hx, hy = rng.uniform(-1.0, 1.0, 2)
     h0 = rng.uniform(-math.pi, math.pi)
     noise_rng = np.random.default_rng(seed + 10_000)
     dog = Dog(hx, hy, h0, p, noise_rng)
     io = SimIO(room, dog, noise_rng,
-               eye="cards" if scenario == "cards" else "frame",
+               eye="cards" if scenario.startswith("cards") else "frame",
                frame_res=RES.get(scenario, (120, 160)))
     nav = make_nav(nav_name, scenario)
-    if scenario == "cards" and nav_name in ("orb_snapshot", "cnn_place"):
+    if scenario.startswith("cards") and nav_name in ("orb_snapshot", "cnn_place"):
         return None                                   # ORB needs an image
     t0 = time.perf_counter()
     io.phase = "home"
@@ -119,7 +119,7 @@ def run_trial(nav_name, scenario, seed, n_out=40, trace=False):
                                                         out_rng.uniform(0.2, 1.0))
         do(io, nav, name, dur)
         nav.see(io.look())
-        if scenario == "spun" and k == n_out // 2:
+        if scenario.endswith("spun") and k == n_out // 2:
             nav.imu(dog.pick_up_and_spin(math.pi * rng.choice([-1, 1])), dog.DT)
     # heading / position error at the end of the outbound trip
     true_rel_h = wrap(dog.h - h0)
