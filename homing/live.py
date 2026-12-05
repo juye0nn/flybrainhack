@@ -14,7 +14,8 @@
   # ground truth from the overhead camera tracker (chase/tracker.py; dog = the "prey" stickers)
   python -m homing.live --port PORT --cam URL --track-cam 1
 
-Keys at the prompt:  h = remember home (turns one full circle in place)
+Keys at the prompt:  v = print what the eye sees now (check landmarks + left/right sign)
+                     h = remember home (turns one full circle in place)
                      g = go home      w/a/d = walk / turn left / turn right (one skill)
                      m = wander: N random skills away from home (default 20)
                      q = quit (the dog lies down)
@@ -26,6 +27,7 @@ import argparse
 import csv
 import math
 import random
+import re
 import time
 import urllib.request
 from datetime import datetime
@@ -81,31 +83,48 @@ class FrameEye:
 
 
 class ModuleEye:
-    """Petoi AI vision module (Grove Vision AI V2) on the dog: the firmware prints the
-    recognised target as 'x  y  size = w  h' (pixels from the centre of a 240x240 frame).
-    One target, no class, so it becomes one detection. EXPERIMENTAL (kit protocol notes)."""
+    """Petoi AI vision module (Grove Vision AI V2: Himax WiseEye2, 240 x 240 inference frame).
 
-    def __init__(self, bot):
-        from flybrain_edge.bittle import protocol as P
-        self.P, self.bot = P, bot
-        self.lines = []
+    We send 'XCrP~' once: X C = camera module on, r = robot's own camera reaction OFF (otherwise
+    the firmware walks toward / turns its head at the target), P = print every frame's boxes:
+        Box[0] target=<class id>, score=<0-100>, x=<px>, y=<px>, w=<px>, h=<px>
+    (x, y = box centre in the 240 x 240 frame; OpenCatEsp32 src/camera.h read_GroveVision).
+    Each look keeps the boxes of the latest frame, optionally only the landmark classes."""
+    BOX = re.compile(r"Box\[(\d+)\]\s*target=(\d+),\s*score=(\d+),\s*x=(-?\d+),\s*y=(-?\d+),"
+                     r"\s*w=(\d+),\s*h=(\d+)")
+
+    def __init__(self, bot, fov_deg=62.0, classes=None, min_score=40, flip_x=False, wait_s=0.4):
+        self.bot, self.fov = bot, math.radians(fov_deg)
+        self.classes = None if not classes else {int(c) for c in classes}
+        self.min_score, self.flip, self.wait_s = min_score, flip_x, wait_s
+        self.buf = ""
         bot.add_rx_listener(self._rx)
-        bot.send(P.encode_extension("C"), echo=None, timeout=0.5)       # camera module on
+        bot.send(b"XCrP~", echo=None, timeout=1.0)
 
     def _rx(self, data, t):
-        self.lines += data.decode(errors="ignore").splitlines()
-        self.lines = self.lines[-50:]
+        self.buf = (self.buf + data.decode(errors="ignore"))[-6000:]
+
+    def detections(self):
+        self.buf = ""
+        time.sleep(self.wait_s)                   # collect a few frames while standing still
+        boxes = [tuple(int(g) for g in m.groups()) for m in self.BOX.finditer(self.buf)]
+        last = []                                 # boxes of the latest complete frame
+        for bx in boxes:
+            if bx[0] == 0:
+                last = []
+            last.append(bx)
+        dets = []
+        for _, cls, score, x, y, w, h in last:
+            if score < self.min_score or (self.classes is not None and cls not in self.classes):
+                continue
+            bearing = -(x - 120) / 120.0 * self.fov / 2            # + = left (check with 'v')
+            if self.flip:
+                bearing = -bearing
+            dets.append((cls, bearing, w / 240.0 * 160))         # width in 160-px units
+        return dets
 
     def look(self):
-        self.lines = []
-        self.bot.send(b"XCp~", echo=None, timeout=0.5)
-        time.sleep(0.3)
-        dets = []
-        for ln in self.lines:
-            t = self.P.parse_camera(ln)
-            if t is not None:
-                dets.append(("red", -t.x / 120.0 * FOV_H / 2, t.width / 240.0 * 160))
-        return View.from_detections(dets)
+        return View.from_detections(self.detections(), fov=self.fov)
 
 
 # ---------------------------------------------------------------- robot io
@@ -203,7 +222,9 @@ def main():
     ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot", "cnn_place"])
     ap.add_argument("--eye", default="frame", choices=["frame", "module"])
     ap.add_argument("--cam", default="0", help="webcam index, stream URL, or http://<xiao-ip>/capture")
-    ap.add_argument("--flip", action="store_true", help="camera mounted upside down")
+    ap.add_argument("--flip", action="store_true", help="camera upside down / vision module left-right swapped")
+    ap.add_argument("--fov", type=float, default=62.0, help="vision module horizontal field of view (deg)")
+    ap.add_argument("--classes", help="vision module: only these class ids are landmarks, e.g. 39,41,56")
     ap.add_argument("--port")
     ap.add_argument("--ble", nargs="?", const=True, default=None)
     ap.add_argument("--mock", action="store_true", help="kit's simulated serial robot")
@@ -222,7 +243,8 @@ def main():
         eye_name = "sim"
     else:
         if a.eye == "module":
-            io = BittleIO(lambda bot: ModuleEye(bot), a.port, a.ble, a.mock)
+            io = BittleIO(lambda bot: ModuleEye(bot, a.fov, a.classes.split(",") if a.classes else None,
+                                                flip_x=a.flip), a.port, a.ble, a.mock)
         else:
             io = BittleIO(FrameEye(a.cam, a.flip), a.port, a.ble, a.mock)
         eye_name = a.eye
@@ -241,9 +263,19 @@ def main():
                     break
                 k = keys.pop(0)
             else:
-                k = input("[h]ome  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [q]uit > ").strip()[:1]
+                k = input("[h]ome  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [v]iew  [q]uit > ").strip()[:1]
             if k == "q":
                 break
+            if k == "v":                          # what the eye sees right now
+                eye = getattr(raw_io, "eye", None)
+                if hasattr(eye, "detections"):
+                    for cls, b, w in eye.detections():
+                        print(f"  class {cls}: bearing {math.degrees(b):+.0f} deg (+ = left), width {w:.0f}")
+                    print("  (nothing)" if not eye.buf else "")
+                else:
+                    v = io.look()
+                    print("  strip mean %.2f, contrast %.2f" % (v.strip.mean(), v.strip.std()))
+                continue
             if k == "h":
                 rec = Recorder(nav, truth_fn)
                 io.rec = rec
