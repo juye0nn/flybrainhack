@@ -98,13 +98,40 @@ class ModuleEye:
         self.classes = None if not classes else {int(c) for c in classes}
         self.min_score, self.flip, self.wait_s = min_score, flip_x, wait_s
         self.buf = ""
+        self.last_ble = None
+        # Over BLE the firmware never sends the Box[...] lines (they go to USB Serial only); it
+        # answers the one-shot 'XCp~' with the top box instead: "=\r\n<x>\t<y>\tsize = <w>\t<h>"
+        # (x, y centred on the 240 x 240 frame, no class id, latched until the next detection).
+        self.ble = getattr(bot.transport, "name", "") == "ble"
         bot.add_rx_listener(self._rx)
-        bot.send(b"XCrP~", echo=None, timeout=1.0)
+        bot.send(b"XCr~" if self.ble else b"XCrP~", echo=None, timeout=1.0)
 
     def _rx(self, data, t):
         self.buf = (self.buf + data.decode(errors="ignore"))[-6000:]
 
+    ONE = re.compile(r"=\s*(-?[\d.]+)\t(-?[\d.]+)\tsize = (\d+)\t(\d+)")
+
+    def _ble_detections(self):
+        self.buf = ""
+        self.bot.send(b"XCp~", echo=None, timeout=1.0)
+        t_end, m = time.monotonic() + 1.2, None
+        while m is None and time.monotonic() < t_end:   # reply often comes after the IMU echo
+            time.sleep(0.05)
+            m = self.ONE.search(self.buf)
+        if not m:
+            return []
+        x, y, w, h = (float(g) for g in m.groups())
+        if (x, y, w, h) == self.last_ble:         # latched value, nothing new seen: no detection
+            return []
+        self.last_ble = (x, y, w, h)
+        bearing = -x / 120.0 * self.fov / 2       # x is already centred; + = left
+        if self.flip:
+            bearing = -bearing
+        return [(-1, bearing, w / 240.0 * 160)]   # class unknown over BLE
+
     def detections(self):
+        if self.ble:
+            return self._ble_detections()
         self.buf = ""
         time.sleep(self.wait_s)                   # collect a few frames while standing still
         boxes = [tuple(int(g) for g in m.groups()) for m in self.BOX.finditer(self.buf)]
@@ -220,7 +247,7 @@ def make_nav(name):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot", "cnn_place"])
-    ap.add_argument("--eye", default="frame", choices=["frame", "module"])
+    ap.add_argument("--eye", default="frame", choices=["frame", "module", "none"])
     ap.add_argument("--cam", default="0", help="webcam index, stream URL, or http://<xiao-ip>/capture")
     ap.add_argument("--flip", action="store_true", help="camera upside down / vision module left-right swapped")
     ap.add_argument("--fov", type=float, default=62.0, help="vision module horizontal field of view (deg)")
@@ -235,14 +262,29 @@ def main():
     ap.add_argument("--notes", default="")
     ap.add_argument("--gif", action="store_true", help="also save a replay GIF of each run")
     ap.add_argument("--script", help="run these keys without prompting, e.g. 'hmg'")
+    ap.add_argument("--gait", default="walk", choices=["walk", "trot"], help="forward gait on the real dog")
+    ap.add_argument("--walk-speed", type=float, help="forward speed of the chosen gait (m/s), measured")
+    ap.add_argument("--turn-rate", type=float, help="turn-in-place rate (deg/s), measured with the IMU")
     a = ap.parse_args()
+    from . import agent as _agent
+    if a.gait == "trot":
+        SKILL_TOKEN["walk"] = "trF"
+    if a.walk_speed:
+        _agent.WALK_SPEED = a.walk_speed          # path integration: distance = speed x time
+    if a.turn_rate:
+        _agent.TURN_RATE = math.radians(a.turn_rate)
 
     nav = make_nav(a.nav)
     if a.dry_run:
         io = DryIO()
         eye_name = "sim"
     else:
-        if a.eye == "module":
+        if a.eye == "none":                       # gyro-only: camera stays off (it stops the IMU)
+            class NoEye:
+                def look(self):
+                    return View.from_detections([], fov=math.radians(a.fov))
+            io = BittleIO(NoEye(), a.port, a.ble, a.mock)
+        elif a.eye == "module":
             io = BittleIO(lambda bot: ModuleEye(bot, a.fov, a.classes.split(",") if a.classes else None,
                                                 flip_x=a.flip), a.port, a.ble, a.mock)
         else:
@@ -271,7 +313,7 @@ def main():
                 if hasattr(eye, "detections"):
                     for cls, b, w in eye.detections():
                         print(f"  class {cls}: bearing {math.degrees(b):+.0f} deg (+ = left), width {w:.0f}")
-                    print("  (nothing)" if not eye.buf else "")
+                    print("  (nothing)" if not eye.buf else "  raw: " + eye.buf.strip()[:120])
                 else:
                     v = io.look()
                     print("  strip mean %.2f, contrast %.2f" % (v.strip.mean(), v.strip.std()))
