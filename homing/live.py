@@ -18,8 +18,10 @@ Keys at the prompt:  l = THE MISSION: scan, walk to the landmark (--target), the
                      v = print what the eye sees now (check landmarks + left/right sign)
                      h = remember home (turns one full circle in place)
                      g = go home      w/a/d = walk / turn left / turn right (one skill)
-                     m = wander: N random skills away from home (default 20)
+                     m = wander like a fly: walking bouts + sudden random turns, path
+                         integration keeps counting the way home (--wander N skills)
                      q = quit (the dog lies down)
+--ui: the same commands as buttons in the browser (http://localhost:8000), plus Stop.
 Every "go home" appends a row to logs/homing_trials.csv, the per-decision log to
 logs/homing_<trial>_steps.csv, and draws the map of the way home to logs/runs/<trial>/map.png
 (--gif: also replay.gif). Without the tracker you are asked to type the measured distance.
@@ -36,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .agent import do, go_home, remember_home, visit_landmark
+from .agent import ABORT, Aborted, do, explore, go_home, remember_home, visit_landmark
 from .eye import FOV_H, View
 from .fly import wrap
 
@@ -190,6 +192,9 @@ class BittleIO:
     def look(self):
         return self.eye.look()
 
+    def skill_stop(self):
+        self.bot.skill("balance", wait=True)
+
     def close(self):
         self.bot.close()
 
@@ -213,6 +218,9 @@ class DryIO:
 
     def true_pose(self):
         return self.sim.dog.pose
+
+    def skill_stop(self):
+        pass
 
     def close(self):
         pass
@@ -261,7 +269,10 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="no hardware at all: simulated dog + room")
     ap.add_argument("--track-cam", help="overhead camera for ground truth (chase/tracker.py)")
     ap.add_argument("--calib", help="tracker calibration json (default chase/calib.json)")
-    ap.add_argument("--wander", type=int, default=20)
+    ap.add_argument("--wander", type=int, default=20, help="skills per wander (fly-like random walk)")
+    ap.add_argument("--max-radius", type=float, default=1.5, help="wander stays within this many m of home")
+    ap.add_argument("--ui", action="store_true", help="control the dog from buttons in the browser")
+    ap.add_argument("--ui-port", type=int, default=8000)
     ap.add_argument("--target", default="red",
                     help="landmark to walk to: vision-module class id (e.g. 2) or strap colour for a camera (red, blue, ...)")
     ap.add_argument("--stop-width", type=float, default=35.0,
@@ -291,18 +302,13 @@ def main():
     truth_fn = truth.pose if truth else (io.true_pose if a.dry_run else None)
     rec = Recorder(nav, truth_fn)
     raw_io, io = io, RecordingIO(io, rec)
-    home_true = None
+    st = {"rec": rec, "home_true": None}
     keys = list(a.script) if a.script else None
-    try:
-        while True:
-            if keys is not None:
-                if not keys:
-                    break
-                k = keys.pop(0)
-            else:
-                k = input("[h]ome  [l]andmark+back  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [v]iew  [q]uit > ").strip()[:1]
-            if k == "q":
-                break
+    ui = None
+
+    def _act(k):
+        rec, home_true = st["rec"], st["home_true"]
+        try:
             if k == "v":                          # what the eye sees right now
                 eye = getattr(raw_io, "eye", None)
                 if hasattr(eye, "detections"):
@@ -312,7 +318,7 @@ def main():
                 else:
                     v = io.look()
                     print("  strip mean %.2f, contrast %.2f" % (v.strip.mean(), v.strip.std()))
-                continue
+                return
             if k == "h":
                 rec = Recorder(nav, truth_fn)
                 io.rec = rec
@@ -333,11 +339,8 @@ def main():
                     print("  (landmark not reached; going home anyway)")
                 k = "g"                                  # and straight back home
             if k == "m":
-                for _ in range(a.wander):
-                    u = random.random()
-                    do(io, nav, "walk" if u < 0.7 else ("left" if u < 0.85 else "right"),
-                       0.5 if u < 0.7 else random.uniform(0.3, 1.0))
-                    nav.see(io.look())
+                rec.phase = "out"
+                explore(io, nav, a.wander, a.max_radius)
                 print("wandered; estimated home: %.2f m away" % nav.home_vector()[0])
             if k == "g":
                 trial = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + a.nav
@@ -359,7 +362,7 @@ def main():
                     tfin = round(math.hypot(end_pose[0] - home_true[0], end_pose[1] - home_true[1]), 3)
                     if out_pose:
                         tout = round(math.hypot(out_pose[0] - home_true[0], out_pose[1] - home_true[1]), 3)
-                elif keys is None:
+                elif keys is None and ui is None:
                     tfin = input("measured distance from home (m), Enter to skip: ").strip()
                 print(f"stopped: {reason} after {n} decisions, {dur:.0f} s; true distance {tfin or '?'} m")
                 with open(LOGS / f"homing_{trial}_steps.csv", "w", newline="") as fh:
@@ -384,6 +387,42 @@ def main():
                 d = rec.save(LOGS / "runs" / trial, gif=a.gif)
                 print("map of the way home:", d / "map.png")
                 rec.phase = "out"
+        finally:
+            st["rec"], st["home_true"] = rec, home_true
+
+    if a.ui:
+        from .ui import start_ui
+        ui = start_ui(a.ui_port, nav)
+    try:
+        while True:
+            if ui is not None:
+                k = ui.next_key()
+                if k == "q":
+                    break
+                ABORT.clear()
+                try:
+                    _act(k)
+                except Aborted:
+                    print("stopped by the Stop button")
+                    try:
+                        raw_io.skill_stop()
+                    except Exception:
+                        pass
+                except Exception as e:                # keep the UI alive
+                    print("error:", e)
+                finally:
+                    ABORT.clear()
+                    ui.idle()
+                continue
+            if keys is not None:
+                if not keys:
+                    break
+                k = keys.pop(0)
+            else:
+                k = input("[h]ome  [l]andmark+back  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [v]iew  [q]uit > ").strip()[:1]
+            if k == "q":
+                break
+            _act(k)
     finally:
         raw_io.close()
 
