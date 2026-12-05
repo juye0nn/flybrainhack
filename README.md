@@ -40,6 +40,23 @@ closer before turning back (default 35). Without `--auto`: press `h`, then `l`.
 At the prompt: `v` = what the camera sees, `h` = remember home, `m` = wander, `g` = go home, `q` = quit.
 Maps of each run: `logs/runs/<time>/map.png`.
 
+**Control page in the browser** (buttons instead of keys): add `--ui`, then open http://localhost:8000.
+
+```bash
+python run_dog.py --dry-run --ui                       # try the buttons with the simulated dog
+python run_dog.py --ui                                 # real dog + vision module
+python run_dog.py --ui --cam http://<xiao-ip>/capture  # real dog + camera
+```
+
+Buttons: 1. Remember home, 2. Wander, 3. Go home, Landmark + back, Walk / Turn left / Turn right,
+What do you see?, Stop (ends the current action after the step in progress), Quit. The page shows
+how far the dog thinks home is and the latest map of the way home.
+
+**Wander like a fly** (`m` / Wander): straight walking bouts of random length, then a sudden turn
+of random size and side (a "saccade"), like a foraging fly. The PFN/hΔ path integrator counts
+every step and turn, so the dog always knows its home vector; if it drifts farther than
+`--max-radius` (default 1.5 m) the next turn is biased toward home. `--wander 30` = longer walk.
+
 Compass choice: by default the robot uses the EPG ring built from the starter kit's FlyWire
 central-complex pack (`homing/fly.py`); `--compass kit` runs the kit's own RingAttractor network,
 upgraded (`homing/kit_compass.py`). In the simulator mission (3 m to the landmark and back) the

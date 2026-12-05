@@ -25,7 +25,16 @@ ARRIVE_M = 0.10
 SEARCH_RADIUS = 0.35
 
 
+class Aborted(Exception):
+    pass
+
+
+ABORT = __import__("threading").Event()     # set by the Stop button: the current action ends
+
+
 def do(io, nav, name, dur):
+    if ABORT.is_set():
+        raise Aborted()
     gy = io.skill(name, dur)
     nav.imu(gy, io.dt)
     if name == "walk":
@@ -100,6 +109,32 @@ def go_home(io, nav, max_decisions=150, search_budget=40, fam_frac=0.85, log=Non
             do(io, nav, "walk", SKILL_S)
         f_prev = fam
     return "max_decisions", max_decisions
+
+
+def explore(io, nav, n_skills=20, max_radius=1.5, rng=None):
+    """Fly-like foraging walk: straight walking bouts of random length, separated by sudden
+    turns ('saccades') of random size and side; looks between skills. If path integration says
+    the dog is farther than max_radius from home, the next turn is biased back toward home
+    (a soft leash, so it stays in the arena). Path integration runs all along."""
+    import random as _r
+    rng = rng or _r.Random()
+    k = 0
+    while k < n_skills:
+        bout = 1 + int(rng.expovariate(1 / 2.5))            # walking bout, mean ~3.5 skills
+        for _ in range(bout):
+            if k >= n_skills:
+                break
+            do(io, nav, "walk", SKILL_S)
+            nav.see(io.look())
+            k += 1
+        dist, hdir = nav.home_vector()
+        if dist > max_radius:
+            turn = wrap(hdir - nav.heading) + rng.gauss(0, 0.5)
+        else:
+            turn = rng.choice([-1, 1]) * rng.uniform(math.radians(20), math.radians(120))
+        do(io, nav, "left" if turn > 0 else "right", min(abs(turn) / TURN_RATE, 2.0))
+        nav.see(io.look())
+        k += 1
 
 
 def _target(view, target):
