@@ -6,3 +6,4 @@ logs/
 *.mp4
 *.csv.gz
 .DS_Store
+homing/data/*.onnx
