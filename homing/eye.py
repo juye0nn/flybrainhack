@@ -38,6 +38,13 @@ def block_mean(img, shape):
     return out
 
 
+def class_value(c):
+    """Gray level that stands for a landmark class (colour name or vision-module class id)."""
+    if c in COLOUR_VALUE:
+        return COLOUR_VALUE[c]
+    return 0.05 + 0.9 * ((int(c) * 0.618034) % 1.0)
+
+
 class View:
     def __init__(self, strip, frame=None, dets=None):
         self.strip, self.frame, self.dets = strip, frame, dets
@@ -56,7 +63,7 @@ class View:
             half = max(0.5, wpx / det_w * C / 2)
             c0, c1 = int(max(0, math.floor(c - half))), int(min(C, math.ceil(c + half)))
             if c1 > c0:
-                s[R // 3: R // 3 + max(2, R // 3), c0:c1] = COLOUR_VALUE.get(col, 0.5)
+                s[R // 3: R // 3 + max(2, R // 3), c0:c1] = class_value(col)
         return cls(s, frame=None, dets=list(dets))
 
     @classmethod
