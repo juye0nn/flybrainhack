@@ -1,15 +1,14 @@
 """
-Live demo: camera -> detector -> visualization (+ optional Bittle robot).
+Live demo: camera -> fly looming detector -> visualization.
 
 Examples
-  python live.py                                   # webcam 0, fly circuit, dry-run robot
+  python live.py                                   # webcam 0
   python live.py --source synthetic:all            # no camera needed
-  python live.py --source http://192.168.4.1:81/stream   # ESP32-S3 camera (tomorrow)
-  python live.py --detector framediff              # baseline
-  python live.py --robot serial --port /dev/cu.usbserial-1410
+  python live.py --source http://192.168.4.1:81/stream   # MJPEG camera stream (e.g. ESP32)
+  python live.py --source clip.mp4                 # video file
 
 Keys: q = quit, space = toggle "a real threat is happening now" (ground truth for the log),
-      r = robot on/off, p = pause
+      p = pause
 """
 import argparse
 import csv
@@ -19,17 +18,15 @@ import time
 import cv2
 
 from flydog.sources import open_source, resize_keep
-from flydog.baselines import make_detector
-from flydog.bittle import BittleController
+from flydog.fly_circuit import FlyLoomingDetector, FlyParams
 from flydog.viz import draw
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="0")
-    ap.add_argument("--detector", default="fly", help="fly | fly_noego | framediff | mobilenet")
-    ap.add_argument("--robot", default="dry", help="none | dry | serial | ble")
-    ap.add_argument("--port", default=None)
+    ap.add_argument("--threshold", type=float, default=None, help="giant-fiber threshold")
+    ap.add_argument("--weights", default=None, help="connectome_weights.json (default: auto)")
     ap.add_argument("--width", type=int, default=320, help="processing width (px)")
     ap.add_argument("--log", default=None, help="CSV log path (default logs/live_<time>.csv)")
     ap.add_argument("--no-window", action="store_true", help="headless (no imshow)")
@@ -38,16 +35,19 @@ def main():
     args = ap.parse_args()
 
     src = open_source(args.source)
-    det = make_detector(args.detector)
-    robot = None if args.robot == "none" else BittleController(args.robot, port=args.port)
-    robot_on = robot is not None
+    params = FlyParams()
+    if args.threshold is not None:
+        params.gf_threshold = args.threshold
+        params.gf_release = args.threshold / 2
+    det = FlyLoomingDetector(params, connectome_json=args.weights)
+    print(f"fly detector, weights: {det.p.weights_source}, threshold {det.p.gf_threshold}")
 
     os.makedirs("logs", exist_ok=True)
-    log_path = args.log or f"logs/live_{args.detector}_{time.strftime('%Y%m%d_%H%M%S')}.csv"
+    log_path = args.log or f"logs/live_fly_{time.strftime('%Y%m%d_%H%M%S')}.csv"
     f = open(log_path, "w", newline="")
     wr = csv.writer(f)
     wr.writerow(["t", "frame", "detector", "latency_ms", "danger", "direction", "score",
-                 "gt_threat", "action"])
+                 "gt_threat"])
     writer = None
     gt, paused, n, last_rx = False, False, 0, -1
     fps_t, fps = time.time(), 0.0
@@ -76,16 +76,15 @@ def main():
             t0 = time.perf_counter()
             d = det.process(frame)
             lat = (time.perf_counter() - t0) * 1000
-            action = robot.react(d) if (robot and robot_on) else None
 
             n += 1
             now = time.time()
             fps = 0.9 * fps + 0.1 * (1.0 / max(now - fps_t, 1e-6)) if n > 1 else 0
             fps_t = now
             wr.writerow([f"{now:.3f}", n, det.name, f"{lat:.2f}", int(d.danger), d.direction or "",
-                         f"{d.score:.4f}", int(gt), action or ""])
+                         f"{d.score:.4f}", int(gt)])
 
-            vis = draw(frame, d, det.name, fps, lat, action)
+            vis = draw(frame, d, det.name, fps, lat)
             if gt:
                 cv2.putText(vis, "GT: THREAT", (8, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
             if args.save_video:
@@ -94,17 +93,12 @@ def main():
                                              (vis.shape[1], vis.shape[0]))
                 writer.write(vis)
             if not args.no_window:
-                cv2.imshow("fly-brain guide dog", vis)
+                cv2.imshow("fly looming detector", vis)
                 k = cv2.waitKey(1 if not synthetic else 30) & 0xFF
                 if k == ord("q"):
                     break
                 if k == ord(" "):
                     gt = not gt
-                if k == ord("r") and robot:
-                    robot_on = not robot_on
-                    print("robot", "ON" if robot_on else "OFF")
-                    if not robot_on:
-                        robot.stop()
                 if k == ord("p"):
                     paused = True
             if args.max_frames and n >= args.max_frames:
@@ -114,8 +108,6 @@ def main():
         src.release()
         if writer:
             writer.release()
-        if robot:
-            robot.close()
         cv2.destroyAllWindows() if not args.no_window else None
         print(f"saved {log_path}")
 

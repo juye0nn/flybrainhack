@@ -5,7 +5,7 @@ import cv2
 RED, GREEN, YELLOW, WHITE, CYAN = (0, 0, 255), (0, 200, 0), (0, 220, 255), (255, 255, 255), (255, 200, 0)
 
 
-def draw(frame, det, detector_name="fly", fps=None, latency_ms=None, action=None, scale=2):
+def draw(frame, det, detector_name="fly", fps=None, latency_ms=None, scale=2):
     img = cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
     h, w = img.shape[:2]
     dbg = det.debug or {}
@@ -36,18 +36,6 @@ def draw(frame, det, detector_name="fly", fps=None, latency_ms=None, action=None
         ego = dbg["ego"]
         cv2.putText(img, f"ego tx={ego['tx']:+.2f} ty={ego['ty']:+.2f} exp={ego['exp']:+.2f}",
                     (8, h - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.45, WHITE, 1)
-
-    # --- framediff mask
-    if "mask" in dbg:
-        m = cv2.resize(dbg["mask"].astype(np.uint8) * 255, (w, h), interpolation=cv2.INTER_NEAREST)
-        img[m > 0] = (0.5 * img[m > 0] + np.array([0, 0, 127])).astype(np.uint8)
-    # --- mobilenet boxes
-    if "boxes" in dbg:
-        for i, b in enumerate(dbg["boxes"]):
-            b = (b * scale).astype(int)
-            cv2.rectangle(img, (b[0], b[1]), (b[2], b[3]), YELLOW, 2)
-            if "names" in dbg:
-                cv2.putText(img, dbg["names"][i], (b[0], b[1] - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.5, YELLOW, 1)
 
     # --- left/center/right guides
     for xx in (w // 3, 2 * w // 3):
@@ -80,6 +68,4 @@ def draw(frame, det, detector_name="fly", fps=None, latency_ms=None, action=None
         if arrow:
             c = (w // 2, h // 2 + 40)
             cv2.arrowedLine(img, c, (c[0] + arrow[0] * 80, c[1] + arrow[1] * 50), RED, 4)
-    if action:
-        cv2.putText(img, f"robot: {action}", (8, h - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.55, YELLOW, 2)
     return img

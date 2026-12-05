@@ -1,11 +1,11 @@
-"""Common detector interface so fly circuit and baselines are swappable."""
+"""Common detector interface for the fly detector output."""
 from dataclasses import dataclass, field
 from typing import Optional
 
 
 @dataclass
 class Detection:
-    danger: bool                    # should the robot react?
+    danger: bool                    # looming threat detected?
     direction: Optional[str]        # "left" | "center" | "right" | None
     score: float                    # detector-specific confidence (higher = more dangerous)
     debug: dict = field(default_factory=dict)  # anything the visualizer may want

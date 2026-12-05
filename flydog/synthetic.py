@@ -29,7 +29,7 @@ SCENES = {
     "translate": (False, None),
     "recede": (False, None),
     "shake": (False, None),
-    "walk_forward": (False, None),     # whole-field expansion from the dog walking
+    "walk_forward": (False, None),     # whole-field expansion from the camera moving forward
     "static": (False, None),
 }
 
@@ -46,7 +46,7 @@ def make_scene(name, n_frames=60, seed=0):
         # camera motion
         ox, oy, zoom = W // 2, H // 2, 1.0
         roll = 0.0
-        if name.startswith("shake"):   # robot-dog gait: bob, sway and roll
+        if name.startswith("shake"):   # camera shake: bob, sway and roll
             ox += int(10 * np.sin(t * 0.9) + rng.normal(0, 3))
             oy += int(7 * np.sin(t * 1.8 + 1) + rng.normal(0, 3))
             roll = 3.0 * np.sin(t * 0.9 + 0.5)

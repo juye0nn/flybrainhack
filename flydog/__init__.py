@@ -1,2 +1,2 @@
-"""flydog: fruit-fly-inspired obstacle / looming detector for a robot guide dog."""
+"""flydog: fruit-fly-inspired looming / motion detector."""
 from .base import Detection  # noqa: F401

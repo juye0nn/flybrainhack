@@ -1,25 +1,27 @@
-"""Quick self-test, no camera needed:  python tests/selftest.py"""
+"""Quick self-test of the fly detector, no camera needed:  python tests/selftest.py"""
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from flydog.baselines import make_detector          # noqa: E402
+from flydog.fly_circuit import FlyLoomingDetector   # noqa: E402
 from flydog.synthetic import make_scene, SCENES     # noqa: E402
-from benchmark import run_trial                     # noqa: E402
 
 ok = True
-for dn in ("fly", "framediff"):
-    det = make_detector(dn)
-    hits = fa = n_threat = n_safe = 0
-    for name in SCENES:
-        fr, info = make_scene(name, seed=0)
-        r = run_trial(det, fr, info)
-        if info["threat"]:
-            n_threat += 1; hits += r["detected"]
-        else:
-            n_safe += 1; fa += r["false_alarm"]
-    print(f"{dn:10s} hits {hits}/{n_threat}  false alarms {fa}/{n_safe}")
-    if dn == "fly" and (hits < n_threat or fa > 0):
-        ok = False
+for name in SCENES:
+    frames, info = make_scene(name, seed=0)
+    det = FlyLoomingDetector()
+    onset = info["onset_frame"] or 0
+    end = (info["collision_frame"] + 2) if info["threat"] else len(frames)
+    alarms = [det.process(f) for f in frames]
+    early = any(a.danger for a in alarms[:onset]) if info["threat"] else False
+    hit = next((a for a in alarms[onset:end] if a.danger), None)
+    if info["threat"]:
+        good = hit is not None and not early
+        msg = f"alarm, direction={hit.direction}" if hit else "MISSED"
+    else:
+        good = not any(a.danger for a in alarms)
+        msg = "quiet" if good else "FALSE ALARM"
+    ok &= good
+    print(f"{name:20s} threat={int(info['threat'])}  {msg}")
 print("SELFTEST", "PASSED" if ok else "FAILED")
 sys.exit(0 if ok else 1)

@@ -1,5 +1,0 @@
-# optional: MobileNet baseline + FlyWire connectome loader + BLE
-torch>=2.2
-torchvision>=0.17
-pandas>=2.0
-bleak>=0.21
