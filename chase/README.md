@@ -62,8 +62,7 @@ What this shows, and what it doesn't:
   turning in place makes the dog a stationary target for the lunge. That is the failure mode to show.
 - The fly pursuit circuit is not better than proportional steering at this task; it is equal.
 
-Honest limits: the eye is 1D and the "dark object" OFF channel is a simplification (the full
-camera-based motion pipeline is in `flydog/fly_circuit.py`); the escape circuit's own scalars were
+Honest limits: the eye is 1D and the "dark object" OFF channel is a simplification; the escape circuit's own scalars were
 fitted by the kit on an IR-sensor task, not on this one; the kit's connectome compass was tried for
 heading but its own benchmark shows it cannot dead-reckon, so all prey hold heading with the gyro
 (`fly_compass` prey keeps it as an option).

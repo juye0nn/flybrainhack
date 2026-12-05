@@ -1,128 +1,76 @@
-# 🪰 Fly-brain looming detector
+# Fly-brain robot dog: visual homing with the FlyWire connectome
 
-A small camera-based detector modeled on the fruit fly's escape circuit (T4/T5 → LPLC2 → Giant Fiber).
-It fires only for things **moving toward the camera** (looming), ignores objects passing sideways or moving away,
-and suppresses the camera's own shaking. Output per frame: `danger` (yes/no), `direction` (left/center/right) and a score.
+Berkeley fly connectome hackathon. A Petoi Bittle robot dog remembers where home is, walks
+(or is carried) away, and finds its way back with a model of the fruit fly's navigation
+circuits wired from the FlyWire connectome (v783). Compared against ORB image matching,
+a MobileNetV2 neural net and plain dead reckoning, in simulation, plus code for the real dog.
 
-Runs on a laptop CPU at about 1 ms per frame (64x48 internal resolution, 21 tunable parameters).
+![same trial, four brains](homing/results/sidebyside_gyro_drift_s27.gif)
 
-## Install
+## Results in one page
 
-Requires Python 3.9+.
+**The fly model** (`homing/fly.py`): 107 visual ring neurons -> 47 EPG compass neurons (FlyWire
+synapse counts; ring neurons are 53% of EPG input) -> EPG ring attractor whose recurrence is the
+connectome's EPG->PEN->EPG and EPG->Delta7->EPG loops, shifted by the IMU and anchored by vision
+-> path integration (PFN/hDelta-style home vector) -> one-shot home view memory.
 
-**Mac**
+**Homing success** (sim, 30 trials each, success = stops within 0.20 m of home):
+
+| Condition | Fly (FlyWire) | ORB snapshot | MobileNetV2 | Dead reckoning |
+|---|---|---|---|---|
+| Normal 160x120 camera | 73% | 83% | **90%** | 60% |
+| 40x30 camera | 63% | 53% | **93%** | 53% |
+| 20x15 camera | 60% | 63% | **73%** | 63% |
+| Petoi vision module (detections only, no image) | **90%** | can't run | can't run | 67% |
+| Gyro bias 3 deg/s | 30% | 37% | **57%** | 0% |
+| Picked up and spun 180 deg | 10% | **60%** | 47% | 3% |
+| Camera covered | 63% | 63% | 63% | 63% |
+
+**Cost** (per look):
+
+| | Fly | ORB | MobileNetV2 |
+|---|---|---|---|
+| Compute, measured on a PC | **0.4 ms** | 6.5 ms | 5.3 ms |
+| Estimated on the dog's ESP32-S3 | **0.3 ms, 0.035 mJ** | ~80 ms, ~10 mJ | ~1.25 s, ~150 mJ |
+| Memory incl. model | 161 kB | 362 kB | 14 MB |
+| Trained parameters / training data | 6 hand-set scalars, none | 0, none | 3.5 M, 1.28 M ImageNet images |
+
+Energy is an estimate (operation counts x energy per operation; method in `homing/report.py`).
+
+**Does the connectome matter?** Shuffling the EPG compass wiring (same weights, random partners)
+drops homing from 73% to 3%; keeping the wiring but shuffling the ring order drops it to 7%.
+Shuffling the ring-neuron -> EPG synapses changes nothing (70%), so that part is not what helps.
+
+**Honest summary:** the fly model beats dead reckoning whenever it can see, runs ~300x (vs ORB) to
+~4000x (vs MobileNetV2) cheaper with no training, and is the only vision model that works with the
+detection-only Petoi vision module. With a good camera, after being spun, or with a badly biased gyro,
+MobileNetV2 and ORB home more often. All numbers are from a simplified simulator; the real-dog
+script is ready but not yet tested on hardware.
+
+Details: [homing/README.md](homing/README.md), [homing/results/COMPARISON.md](homing/results/COMPARISON.md),
+charts in [homing/results/](homing/results/).
+
+## Run it
+
 ```bash
-cd flybrainhack
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt          # numpy, opencv-python
-python tests/selftest.py                 # should print SELFTEST PASSED
-```
-The first time you use the webcam, allow Terminal (or VS Code) under System Settings → Privacy & Security → Camera, then restart the terminal.
-
-**Windows**
-```powershell
-cd flybrainhack
-py -m venv .venv
-.venv\Scripts\activate
 pip install -r requirements.txt
-python tests\selftest.py
-```
-If `activate` fails with "running scripts is disabled", run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
+git clone https://github.com/Neuraffica/flybrain starter-kit      # only for the real or mock dog
 
-## Run the live demo
+python -m homing.live --dry-run --script hmg --gif   # simulated dog: remember home, wander, go home
+python -m homing.bench                               # full benchmark (~5 min)
+python -m homing.report                              # charts + cost table
+python -m homing.sidebyside --seed 23                # side-by-side GIF
 
-```bash
-python live.py --source synthetic:all                    # built-in synthetic scenes, no camera needed
-python live.py --source 0                                # laptop webcam (try 1 if 0 is black)
-python live.py --source http://<camera-ip>:81/stream     # MJPEG stream over WiFi (e.g. ESP32 CameraWebServer)
-python live.py --source clip.mp4                         # video file
-python live.py --source 0 --threshold 0.02               # less sensitive
-python live.py --source 0 --no-window --save-video out.mp4   # headless
+# real dog: h = remember home, m = wander, g = go home, q = quit
+python -m homing.live --port /dev/cu.usbserial-XXXX --cam http://<xiao-ip>/capture --gif
 ```
 
-On screen:
-- **Cyan arrows**: T4/T5 motion after the camera's own motion is removed
-- **Red circles**: LPLC2 units; bigger and brighter means expansion is detected there
-- **Right bar (GF)**: Giant Fiber activity. Crossing the yellow threshold line shows `DANGER from left/center/right`
+Each "go home" logs a CSV row and draws a map of the way home (`logs/runs/<time>/map.png`).
 
-Keys: `q` quit, `space` toggle "a real threat is happening now" (ground-truth column in the log), `p` pause.
-Every frame is logged to `logs/live_fly_*.csv` (latency, danger, direction, score, ground truth).
+## Also in this repo
 
-## Use it in your own code
+`chase/`: an earlier idea, fly prey (looming-escape circuit) vs fly hunter (pursuit circuit)
+robot-dog chase, with its own benchmark ([chase/README.md](chase/README.md)).
 
-```python
-import cv2
-from flydog.fly_circuit import FlyLoomingDetector, FlyParams
-
-det = FlyLoomingDetector(FlyParams(gf_threshold=0.012))
-cap = cv2.VideoCapture(0)
-while True:
-    ok, frame = cap.read()            # any BGR frame; ~320 px wide works well
-    if not ok:
-        break
-    d = det.process(frame)
-    if d.danger:
-        print("looming from", d.direction, "score", round(d.score, 3))
-```
-`d.debug` holds the internals (motion field `vx`/`vy`, LPLC2 activity, ego-motion estimate) if you want to draw or log them.
-`flydog.sources.open_source("0" | "http://..." | "file.mp4" | "synthetic:loom_left")` gives you the same sources `live.py` uses.
-
-## How it works
-
-```
-camera → [retina/lamina] 64x48 grayscale, split into brightening (ON) / darkening (OFF)
-       → [T4 (ON), T5 (OFF)] Reichardt motion detectors, right/left/up/down = the 4 lobula plate layers
-       → [HS/VS wide-field cells] estimate whole-field motion (translation, rotation, zoom) and subtract it
-       → [LPLC2] each unit sums OUTWARD motion in the 4 quadrants of its receptive field (AND-like)
-                 + [LPi] inward motion in the same quadrant inhibits it
-       → [LC4] dark regions growing quickly
-       → [Giant Fiber (DNp01)] integrates LPLC2 + LC4, threshold → danger + direction
-```
-
-### What comes from the fly, and what is hand-set
-
-| Part | Source |
-|---|---|
-| Circuit structure (T4/T5 layers → LPLC2 quadrants, LPi inhibition, LPLC2 and LC4 → Giant Fiber) | Fruit-fly research (Klapoetke et al. 2017, Ache et al. 2019, FlyWire connectome) |
-| 4 weight groups (`layer_w`, `inh_w`, `gf_w_lplc2`, `gf_w_lc4`) | Real FlyWire synapse counts if `connectome_weights.json` exists; otherwise hand-set defaults |
-| Time constants, thresholds, resolution, receptive field size, ego-motion suppression | Hand-tuned on the synthetic scenes |
-| Individual neurons | Not simulated 1:1; the model works at the cell-type level |
-
-The defaults in the code are hand-set. To use real connectome numbers:
-1. Sign in at https://codex.flywire.ai → Download (FAFB): `consolidated_cell_types.csv.gz` and `connections_princeton.csv.gz`
-2. ```bash
-   pip install pandas
-   python -m flydog.connectome --types consolidated_cell_types.csv.gz --connections connections_princeton.csv.gz
-   ```
-3. This writes `connectome_weights.json`; the detector loads it automatically (the startup line prints which weights are in use).
-   Re-check the threshold afterwards.
-
-The loader has only been tested on a fake mini dataset. If the real files use other column names, the error lists the actual columns; add them to the `_pick(...)` candidates in `flydog/connectome.py`.
-
-## Tuning
-
-`FlyParams` in `flydog/fly_circuit.py`:
-- `gf_threshold` (0.012): raise for fewer false alarms, lower to catch more. Watch the GF bar against the yellow line.
-- `ego_gain` (30): raise if a moving or shaking camera causes false alarms.
-- `inh_w` (0.8): raise if it reacts to things passing sideways.
-- `lplc2_radius` (8): lower to catch small, distant objects earlier.
-
-## Files
-
-```
-flydog/
-  fly_circuit.py   the detector (T4/T5, ego-motion suppression, LPLC2, LPi, LC4, Giant Fiber)
-  connectome.py    FlyWire Codex files → connectome_weights.json
-  sources.py       webcam / MJPEG stream / video file / synthetic sources
-  synthetic.py     synthetic test scenes (approach left/center/right, shake, passing, receding, forward motion)
-  viz.py           arrows, LPLC2 circles and GF bar
-  base.py          Detection result type
-live.py            live demo + CSV log
-tests/selftest.py  checks the detector on the synthetic scenes
-```
-
-## Troubleshooting
-- `ModuleNotFoundError: cv2` → activate the virtual environment, then `pip install -r requirements.txt`
-- Black webcam image → try `--source 1`, check camera permission
-- Stream says `no frame` → check the stream URL opens in a browser, and close other tabs viewing it (ESP32 cameras allow one client)
+Data: FlyWire connectome v783, CC BY 4.0 (Dorkenwald et al. 2024; Schlegel et al. 2024;
+Eckstein et al. 2024). Starter kit: Neuraffica/flybrain (noncommercial license, not copied here).
