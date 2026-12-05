@@ -11,14 +11,10 @@ Pipeline (same brains as the sim, nothing retrained):
   (5) DogAdapter               -> Bittle serial / Bluetooth skills via the starter kit's link,
                                   logging detect / send times
 
-(1) is a stub here (OverheadTracker, untested on hardware: two colour stickers per dog).
-Dry run without robots, poses taken from the simulator:
+(1) is chase/tracker.py, the live loop is chase/live.py. Dry run without robots, poses taken
+from the simulator:
 
-  python -m chase.robot --dry-run
-
-Real robots (both on USB; or --prey-ble NAME / --hunter-ble NAME). Legs move: give them space.
-
-  python -m chase.robot --prey-port /dev/cu.usbserial-A --hunter-port /dev/cu.usbserial-B --i-have-space
+  python -m chase.robot
 """
 import argparse
 import math
@@ -104,133 +100,65 @@ QUICK_TURN_S = 0.8              # how long to turn in place before running (tune
 
 class DogAdapter:
     """Sends commands to one Bittle through the starter kit's link (flybrain_edge.bittle).
-    dry_run=True only prints. Every send is logged with its time."""
+    dry_run=True only prints. Logs, per skill: when the command was decided, when the skill
+    was queued for sending, and when the robot echoed it (= it started)."""
 
-    def __init__(self, name, port=None, ble=None, dry_run=False):
-        self.name, self.dry, self.log = name, dry_run, []
-        self.pending = []           # (time to send, skill)
+    def __init__(self, name, port=None, ble=None, dry_run=False, quick_turn_s=None, mock=False):
+        self.name, self.dry, self.events = name, dry_run, []
+        self.quick_turn_s = QUICK_TURN_S if quick_turn_s is None else quick_turn_s
+        self.pending = []           # (time to send, skill, t_detect, cmd)
+        self.jobs = []              # (event dict, kit job) waiting for the echo
         self.bot = None
         if not dry_run:
+            from . import kit  # noqa: F401
             from flybrain_edge.bittle import Bittle, open_transport
-            self.bot = Bittle(open_transport(port=port, ble=ble))
+            self.bot = Bittle(open_transport(mock=mock, port=port, ble=ble))
             self.bot.connect()
             self.bot.stand()
 
     def command(self, cmd, t_detect=None):
         now = time.monotonic()
-        self.pending.clear()
+        t_detect = now if t_detect is None else t_detect
         if cmd.startswith("quick_turn_run("):
             side = cmd[len("quick_turn_run("):-1]
-            self.pending = [(now, "vtL" if side == "left" else "vtR"), (now + QUICK_TURN_S, "trF")]
+            self.pending = [(now, "vtL" if side == "left" else "vtR", t_detect, cmd),
+                            (now + self.quick_turn_s, "trF", t_detect, cmd)]
         else:
-            self.pending = [(now, s) for s in SKILLS[cmd]]
-        self.log.append({"cmd": cmd, "t_detect": t_detect, "t_cmd": now})
+            self.pending = [(now, s, t_detect, cmd) for s in SKILLS[cmd]]
         self.tick()
 
     def tick(self):
         now = time.monotonic()
         while self.pending and self.pending[0][0] <= now:
-            _, skill = self.pending.pop(0)
-            t0 = time.monotonic()
+            _, skill, t_detect, cmd = self.pending.pop(0)
+            ev = {"dog": self.name, "cmd": cmd, "skill": skill, "t_detect": t_detect,
+                  "t_send": time.monotonic(), "t_echo": None}
             if self.dry:
                 print(f"  [{self.name}] k{skill}")
+                ev["t_echo"] = ev["t_send"]
             else:
-                self.bot.skill(skill, wait=False)
-            self.log.append({"skill": skill, "t_send": t0})
+                from flybrain_edge.bittle import protocol as P
+                self.jobs.append((ev, self.bot.submit(P.encode_skill(skill), echo="k")))
+            self.events.append(ev)
+        for ev, job in list(self.jobs):
+            if job.done.is_set():
+                ev["t_echo"] = time.monotonic() if job.result is not None else None
+                self.jobs.remove((ev, job))
 
     def close(self):
         if self.bot is not None:
-            self.bot.close()
-
-
-# ---------------------------------------------------------------- (1) tracker stub
-class OverheadTracker:
-    """STUB, untested on hardware. A fixed camera looks down at the arena. Each dog carries two
-    colour stickers (front, back); pose = midpoint and the back->front direction.
-    Calibrate px_per_m and the arena centre (cx, cy) in pixels. Colours are HSV ranges."""
-
-    def __init__(self, cam=0, px_per_m=300.0, center=None, colours=None):
-        import cv2
-        self.cv2 = cv2
-        self.cap = cv2.VideoCapture(cam)
-        self.ppm, self.center = px_per_m, center
-        self.colours = colours or {
-            "prey": {"front": ((100, 120, 80), (130, 255, 255)),    # blue
-                     "back": ((40, 80, 80), (80, 255, 255))},       # green
-            "hunter": {"front": ((0, 140, 100), (10, 255, 255)),    # red
-                       "back": ((20, 120, 120), (35, 255, 255))},   # yellow
-        }
-
-    def _blob(self, hsv, lo, hi):
-        m = self.cv2.inRange(hsv, np.array(lo), np.array(hi))
-        M = self.cv2.moments(m)
-        return None if M["m00"] < 50 else (M["m10"] / M["m00"], M["m01"] / M["m00"])
-
-    def read(self):
-        ok, frame = self.cap.read()
-        if not ok:
-            return {}
-        hsv = self.cv2.cvtColor(frame, self.cv2.COLOR_BGR2HSV)
-        H, W = hsv.shape[:2]
-        cx, cy = self.center or (W / 2, H / 2)
-        out = {}
-        for dog, c in self.colours.items():
-            f, b = self._blob(hsv, *c["front"]), self._blob(hsv, *c["back"])
-            if f is None or b is None:
-                continue
-            mx, my = (f[0] + b[0]) / 2, (f[1] + b[1]) / 2
-            # image y grows downward -> flip it so angles are counter-clockwise
-            out[dog] = ((mx - cx) / self.ppm, (cy - my) / self.ppm,
-                        math.atan2(-(f[1] - b[1]), f[0] - b[0]))
-        return out
+            self.bot.close()       # always ends lying down (kit safety rule)
 
 
 # ---------------------------------------------------------------- main loop
 def main():
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Dry run: simulated poses -> robot commands (no robots). "
+                                 "For real dogs use: python -m chase.live")
     ap.add_argument("--prey", default="fly")
     ap.add_argument("--hunter", default="fly")
-    ap.add_argument("--dry-run", action="store_true", help="no robots, poses from the simulator")
-    ap.add_argument("--prey-port"); ap.add_argument("--prey-ble")
-    ap.add_argument("--hunter-port"); ap.add_argument("--hunter-ble")
-    ap.add_argument("--no-hunter-robot", action="store_true", help="hunter is a person / toy; only track it")
-    ap.add_argument("--cam", type=int, default=0)
-    ap.add_argument("--i-have-space", action="store_true")
     ap.add_argument("--seconds", type=float, default=30)
     a = ap.parse_args()
-
-    prey_c = PreyController(a.prey)
-    hunt_c = HunterController(a.hunter)
-    if a.dry_run:
-        _dry(prey_c, hunt_c, a.seconds)
-        return
-    if not a.i_have_space:
-        raise SystemExit("The legs will move. Put the dogs on the floor with space, then add --i-have-space.")
-    prey_dog = DogAdapter("prey", a.prey_port, a.prey_ble)
-    hunt_dog = None if a.no_hunter_robot else DogAdapter("hunter", a.hunter_port, a.hunter_ble)
-    tracker = OverheadTracker(a.cam)
-    t_end, last = time.monotonic() + a.seconds, time.monotonic()
-    try:
-        while time.monotonic() < t_end:
-            poses = tracker.read()
-            now = time.monotonic()
-            dt, last = max(now - last, 1e-3), now
-            if "prey" in poses and "hunter" in poses:
-                cmd, info = prey_c.step(poses["prey"], poses["hunter"], dt)
-                if cmd:
-                    prey_dog.command(cmd, t_detect=now)
-                    print(f"{now:.2f} prey {cmd}  drive={info['drive']:.2f}")
-                if hunt_dog:
-                    hcmd, _ = hunt_c.step(poses["hunter"], poses["prey"], dt)
-                    if hcmd:
-                        hunt_dog.command(hcmd, t_detect=now)
-            prey_dog.tick()
-            if hunt_dog:
-                hunt_dog.tick()
-    finally:
-        prey_dog.close()
-        if hunt_dog:
-            hunt_dog.close()
+    _dry(PreyController(a.prey), HunterController(a.hunter), a.seconds)
 
 
 def _dry(prey_c, hunt_c, seconds):

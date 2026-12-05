@@ -78,11 +78,65 @@ heading but its own benchmark shows it cannot dead-reckon, so all prey hold head
 | `cnn.py` | numpy 1D CNN baseline + training (`cnn_weights.npz`) |
 | `bench.py` | the benchmark, writes `results/` |
 | `play.py` | animation / GIF |
-| `robot.py` | hardware bridge: virtual eye from tracked poses, prey/hunter command strings, Bittle adapter (via the kit's `flybrain_edge`), overhead-tracker stub |
+| `robot.py` | hardware bridge: virtual eye from tracked poses, prey/hunter command strings, Bittle adapter (via the kit's `flybrain_edge`), dry run |
+| `tracker.py` | overhead OpenCV tracker: 4-corner calibration, two colour stickers per dog -> (x, y, heading) |
+| `live.py` | the live loop with real dogs, latency logging, trial CSV |
+| `live_report.py` | table of the real-dog trials from `logs/trials.csv` |
+
+## Run on real dogs
+
+**Setup**
+- A webcam fixed above the arena, looking down (the whole floor area in view). Mark the 4 arena
+  corners with tape. Default arena 2.5 x 2.5 m; give yours with `--width/--height`.
+- Two colour stickers on each dog (about 3 cm, matte paper): one on the head, one on the back.
+  Use 4 clearly different colours, none of them on the floor. Defaults: prey blue (head) and green (back),
+  hunter red (head) and yellow (back); calibration samples your real colours anyway.
+- Install: `pip install numpy matplotlib pillow opencv-python pyserial bleak`, and the starter kit
+  in `flybrainhack/starter-kit` as above.
+
+**Steps**
+```bash
+python -m chase.tracker selftest                        # checks the tracker code (no camera)
+python -m chase.tracker calibrate --cam 0 --width 2.5 --height 2.5
+#   click: the 4 corners (top-left, top-right, bottom-right, bottom-left as seen in the image),
+#   then prey head sticker, prey back sticker, hunter head sticker, hunter back sticker
+python -m chase.tracker view --cam 0                    # arrows should follow the dogs; q quits
+
+# dry runs, no legs moving: print the skills / use the kit's simulated robots
+python -m chase.live --print-only --show
+python -m chase.live --mock-dogs --show
+
+# real dogs (USB; Bluetooth: --prey-ble [NAME] --hunter-ble [NAME])
+python -m chase.live --prey fly --hunter fly --prey-port /dev/cu.usbserial-A \
+    --hunter-port /dev/cu.usbserial-B --i-have-space --show --trials 5
+# only the prey is a robot, the "hunter" is pushed by hand / a toy with stickers
+python -m chase.live --prey fly --hunter none --prey-port /dev/cu.usbserial-A --i-have-space --show --trials 5
+# the same with a baseline brain in the prey, for the comparison
+python -m chase.live --prey framediff --hunter fly ... --trials 5
+python -m chase.live_report                             # table -> logs/REAL_RESULTS.md
+```
+Ports: `ls /dev/cu.*` on Mac. In the window: `q` stops, `c` marks a catch by hand. A trial ends at
+30 s (`--seconds`), when the dogs' centres are closer than `--capture-dist` (0.18 m) for 3 frames,
+or on `q`/`c`. Between trials the dogs stand still and the program waits for Enter.
+
+**What gets logged** (`logs/`, not committed): `trials.csv` (one row per trial: brains, caught,
+survival, threat onset, reaction latency, distance at first trigger, false alarms, detect->send and
+send->robot-echo times, camera fps, brain time), `<trial>_events.csv` (every skill sent with its
+detect / send / echo times) and `<trial>_poses.csv` (both poses per frame).
+
+**No camera yet?** `python -m chase.tracker synthvideo` renders a fake overhead video of a simulated chase,
+then `python -m chase.live --mock-dogs --cam logs/synth_chase.mp4 --calib logs/synth_calib.json --show`
+runs the whole loop on it (tested: detect->send about 8 ms, brain about 2 ms per frame).
+
+Notes: the brains run at the simulator's 50 Hz on poses interpolated between camera frames, so
+the sim-tuned thresholds still apply. `--quick-turn-s` sets how long the prey turns before trotting
+(0.8 s default, about 120 deg in the sim; check on your dog). The kit's safety rule holds: the dogs
+always lie down when the program ends.
 
 ## On the robot
 
 `robot.py` runs the same brains on poses from a fixed overhead camera (each dog wears two colour
 stickers), so no head camera is needed. Commands: prey `quick_turn_run(left|right)`, `walk_forward`;
 hunter `turn_left`, `turn_right`, `walk_forward`, `trot_forward`. They map to Bittle skills
-`vtL`/`vtR` (turn in place), `wkF` (walk), `trF` (trot). The tracker is a stub, not yet tested.
+`vtL`/`vtR` (turn in place), `wkF` (walk), `trF` (trot). Tested with the kit's simulated
+robot and a synthetic video only; not yet on a real dog or camera.
