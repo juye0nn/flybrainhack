@@ -278,6 +278,7 @@ class FlyNavigator:
     def __init__(self, wiring="connectome", strip=STRIP, eta_home=0.5, eta_run=0.0, seed=0,
                  k_vis=0.5, min_conf=0.0, kernel="profile"):
         self.min_conf = min_conf
+        self.vis_radius = 1.0          # m from home within which the learned view map is used
         self.name = "fly" if wiring == "connectome" and kernel == "profile" else \
             "fly_" + (wiring if wiring != "connectome" else "epg_" + kernel)
         data = load_data()
@@ -320,7 +321,8 @@ class FlyNavigator:
                 vh = math.atan2(vp @ c.sin, vp @ c.cos)
                 conf = math.hypot(vp @ c.sin, vp @ c.cos) / (vp.sum() + 1e-9)
                 self.vis_heading, self.vis_conf = vh, conf
-                if conf >= self.min_conf:
+                # the view->heading map was learned at home: trust it only near home
+                if conf >= self.min_conf and self.pi.home_vector()[0] < self.vis_radius:
                     self.compass.visual(v)
                 if self.eta_run:
                     self.syn.learn(r, self.compass.bump, self.eta_run, recover=1.0)
