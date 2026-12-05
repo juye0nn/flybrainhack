@@ -1,0 +1,89 @@
+{
+ "trials": 30,
+ "table": {
+  "cards/fly": {
+   "success": 0.9,
+   "final_med_m": 0.07801629250855,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.0032515
+  },
+  "cards/hybrid_sweep": {
+   "success": 0.9,
+   "final_med_m": 0.07801629250855,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.0032515
+  },
+  "cards/hybrid_sweep_eager": {
+   "success": 0.9333333333333333,
+   "final_med_m": 0.0849134395988972,
+   "sweeps": 3.7333333333333334,
+   "sweep_s": 31.35999999999999,
+   "energy_j": 188.16478333333328
+  },
+  "cards/dead_reckoning": {
+   "success": 0.6666666666666666,
+   "final_med_m": 0.16486152998516745,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.0
+  },
+  "cards_spun/fly": {
+   "success": 0.03333333333333333,
+   "final_med_m": 0.8462827226620635,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.003106833333333334
+  },
+  "cards_spun/hybrid_sweep": {
+   "success": 0.9333333333333333,
+   "final_med_m": 0.10255904709105118,
+   "sweeps": 1.0,
+   "sweep_s": 8.400000000000002,
+   "energy_j": 50.4034335
+  },
+  "cards_spun/hybrid_sweep_eager": {
+   "success": 0.5,
+   "final_med_m": 0.21855542539009512,
+   "sweeps": 3.3666666666666667,
+   "sweep_s": 28.279999999999987,
+   "energy_j": 169.6843889999999
+  },
+  "cards_spun/dead_reckoning": {
+   "success": 0.06666666666666667,
+   "final_med_m": 0.8072007548483003,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.0
+  },
+  "cards_gyro_drift/fly": {
+   "success": 0.4,
+   "final_med_m": 0.2611331435193992,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.003297
+  },
+  "cards_gyro_drift/hybrid_sweep": {
+   "success": 0.4,
+   "final_med_m": 0.2611331435193992,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.003297
+  },
+  "cards_gyro_drift/hybrid_sweep_eager": {
+   "success": 0.6333333333333333,
+   "final_med_m": 0.14367880534919805,
+   "sweeps": 3.6333333333333333,
+   "sweep_s": 30.51999999999999,
+   "energy_j": 183.1247448333333
+  },
+  "cards_gyro_drift/dead_reckoning": {
+   "success": 0.0,
+   "final_med_m": 1.0986757062490928,
+   "sweeps": 0.0,
+   "sweep_s": 0.0,
+   "energy_j": 0.0
+  }
+ }
+}

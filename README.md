@@ -74,3 +74,49 @@ robot-dog chase, with its own benchmark ([chase/README.md](chase/README.md)).
 
 Data: FlyWire connectome v783, CC BY 4.0 (Dorkenwald et al. 2024; Schlegel et al. 2024;
 Eckstein et al. 2024). Starter kit: Neuraffica/flybrain (noncommercial license, not copied here).
+
+## Hybrid: the fly circuit as a gatekeeper for a big vision model
+
+`homing/hybrid.py` (separate module, the navigators above are unchanged). The fly navigator runs
+on every look (~0.035 mJ) and only wakes MobileNetV2 (~150 mJ/look) or ORB (~10 mJ/look) when the
+fly itself is unsure: a gyro spike above 150 deg/s (picked up / spun), a few looks in a row with a
+weak visual compass signal, or the fly's visual heading disagreeing with its compass. The big
+model's heading estimate then re-anchors the fly's EPG bump, and path integration continues from
+the corrected heading. (MobileNetV2 = a small ImageNet-trained image network, here used to turn
+each camera frame into a "place fingerprint" compared to the frames stored at home.)
+
+Sim, 30 trials per condition, mean over normal / 40x30 / gyro drift / spun / covered camera.
+Energy = estimated ESP32-S3 compute per trip, after the one-time "remember home" scan (which costs
+MobileNetV2 and the hybrid the same ~4.4 J once):
+
+| | Success (mean) | Big model runs on | Energy / trip | Spun 180 deg |
+|---|---|---|---|---|
+| Fly only | 48% | 0% | 0.002 J | 10% |
+| MobileNetV2 only | 70% | 100% | 9.4 J | 47% |
+| ORB only | 59% | 100% | 0.68 J | 60% |
+| **Fly + ORB hybrid** | **71%** | 16% of looks | **0.10 J** | **97%** |
+| Fly + MobileNetV2 hybrid (default gate) | 65% | 16% | 1.5 J | 90% |
+| Fly + MobileNetV2 hybrid (eager gate) | 71% | 36% | 3.4 J | 93% |
+
+![hybrid energy vs success](homing/results/chart_hybrid.png)
+
+**Honest summary:** the fly-gated ORB hybrid matches MobileNetV2-only's average success at
+~1/90 of its compute energy per trip, and the kidnap trigger fixes the fly's worst case (spun:
+10% -> 90-97%, better than either big model alone). It does not beat MobileNetV2 everywhere:
+with a good camera (MobileNetV2 90% vs hybrids 70-87%) and with a biased gyro (57% vs 33-43%)
+the always-on network still homes more often. Getting MobileNetV2-level average success with
+MobileNetV2 as the fallback needs the eager gate, which saves ~2/3 of its energy, not 9/10.
+Full tables and the gate sweep: [homing/results/HYBRID.md](homing/results/HYBRID.md).
+
+**On the real dog** the Petoi Grove Vision AI V2 module outputs only detection boxes, so
+MobileNetV2/ORB cannot run on it. `SweepHybrid` is the module-compatible version: when the fly
+gate detects a kidnap, the dog turns a full circle and re-anchors its compass from the
+landmark bearings vs. the home scan. Spun 180 deg: fly only 3% -> **93%** with one sweep
+(~8 s of turning, ~50 J of servo energy); no change in the normal case (90%, no sweeps).
+Sweeping on every weak-compass signal too helps gyro drift (40% -> 63%) but costs ~3.6 sweeps
+per run and hurts the spun case. Table: [homing/results/HYBRID_CARDS.md](homing/results/HYBRID_CARDS.md).
+
+```bash
+python -m homing.hybrid_bench            # hybrid table + gate sweep + chart (~9 min, 4 cores)
+python -m homing.hybrid_bench --cards    # vision-module variant (~3 min)
+```
