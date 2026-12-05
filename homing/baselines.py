@@ -10,6 +10,7 @@
 """
 import math
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -123,3 +124,76 @@ class ORBSnapshot(DeadReckoning):
                 n, _ = self._match(xs, des, snap)
                 best = max(best, n / max(1, len(snap[2])))
         return best
+
+
+MOBILENET_URL = ("https://media.githubusercontent.com/media/onnx/models/main/validated/vision/"
+                 "classification/mobilenet/model/mobilenetv2-12.onnx")
+MOBILENET_PATH = Path(__file__).resolve().parent / "data" / "mobilenetv2-12.onnx"
+
+
+def get_mobilenet():
+    """MobileNetV2 (ImageNet-trained, ONNX model zoo, Apache-2.0), ~14 MB, downloaded once."""
+    if not MOBILENET_PATH.exists():
+        import urllib.request
+        print("downloading MobileNetV2 (14 MB) ...")
+        urllib.request.urlretrieve(MOBILENET_URL, MOBILENET_PATH)
+    return MOBILENET_PATH
+
+
+class CNNPlace(DeadReckoning):
+    """Dead reckoning + MobileNetV2 place embedding (the 'deep learning' visual baseline).
+    At home: embed one frame per heading of the scan. On the way: embed the frame, find the most
+    similar stored embedding among headings within +-60 deg of the estimate, pull the heading
+    toward that snapshot's heading. Familiarity = best cosine similarity."""
+    name = "cnn_place"
+    uses_vision = True
+    view_search = False
+    MACS = 300e6                     # MobileNetV2 1.0 @224: ~300 M multiply-adds
+    PARAMS = 3.5e6
+
+    def __init__(self, alpha=0.3, min_sim=0.5):
+        super().__init__()
+        import cv2
+        self.cv2 = cv2
+        self.net = cv2.dnn.readNetFromONNX(str(get_mobilenet()))
+        self.alpha, self.min_sim = alpha, min_sim
+        self.snaps = []
+        self._last = None
+
+    def reset(self, heading=0.0):
+        super().reset(heading)
+        self.snaps = []
+
+    def _embed(self, frame):
+        img = (np.clip(frame, 0, 1) * 255).astype(np.uint8)
+        img = self.cv2.cvtColor(img, self.cv2.COLOR_GRAY2BGR)
+        b = self.cv2.dnn.blobFromImage(img, 1 / 58.0, (224, 224), (123.7, 116.3, 103.5), swapRB=True)
+        self.net.setInput(b)
+        e = self.net.forward().ravel().astype(np.float32)
+        e -= e.mean()
+        return e / (np.linalg.norm(e) + 1e-9)
+
+    def see(self, view, mode="run"):
+        t0 = time.perf_counter()
+        if view.frame is None or float(np.std(view.frame)) < 0.01:
+            self._last = None
+            self.see_ms.append(1000 * (time.perf_counter() - t0))
+            return
+        e = self._embed(view.frame)
+        self._last = e
+        if mode == "home":
+            self.snaps.append((self.h, e))
+        elif mode == "run" and self.snaps:
+            cand = [(float(s @ e), h) for h, s in self.snaps if abs(wrap(h - self.h)) < math.radians(60)]
+            if cand:
+                sim, h = max(cand)
+                if sim >= self.min_sim:
+                    self.h = wrap(self.h + self.alpha * wrap(h - self.h))
+        self.see_ms.append(1000 * (time.perf_counter() - t0))
+
+    def familiarity(self, view=None):
+        if view is not None:
+            self.see(view, mode="look")
+        if self._last is None or not self.snaps:
+            return None
+        return max(float(s @ self._last) for h, s in self.snaps)

@@ -37,7 +37,9 @@ def remember_home(io, nav, step_s=0.25):
     nav.reset(0.0)
     turned = 0.0
     h_prev = nav.heading
-    while turned < 2 * math.pi + math.radians(15):
+    for _ in range(int(2.5 * 2 * math.pi / (TURN_RATE * step_s))):   # cap: broken compass
+        if turned >= 2 * math.pi + math.radians(15):
+            break
         nav.see(io.look(), mode="home")
         do(io, nav, "left", step_s)
         turned += wrap(nav.heading - h_prev)
@@ -108,6 +110,8 @@ class SimIO:
         self.eye, self.frame_res, self.strip, self.blind = eye, frame_res, strip, blind
         self.dt = dog.DT
         self.n_skills = 0
+        self.phase = "home"
+        self.trace = []          # true (x, y, h, phase) at every look
 
     def skill(self, name, dur):
         self.n_skills += 1
@@ -115,6 +119,7 @@ class SimIO:
 
     def look(self):
         from .eye import View
+        self.trace.append((*self.dog.pose, self.phase))
         if self.blind:
             return View.blind(self.strip)
         x, y, h = self.dog.pose

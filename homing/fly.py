@@ -100,20 +100,31 @@ class RingNeurons:
 class EPGCompass:
     """47 EPGs, connectome recurrence, IMU shift, ring-neuron disinhibition."""
 
-    def __init__(self, data, tau=0.05, gain=6.0, inh=12.0, bias=0.0, k_vis=0.5, kernel="profile"):
+    def __init__(self, data, tau=0.05, gain=6.0, inh=12.0, bias=0.0, k_vis=0.5, kernel="profile",
+                 seed=0):
         ang = data["epg_ring_angle"] % TWO_PI
         self.order = np.argsort(ang)
         self.ang = ang[self.order]
         self.n = n = len(ang)
         K = data["epg_kernel"][np.ix_(self.order, self.order)]
         K = K / np.abs(K).sum(1).mean()               # one global scale
-        if kernel == "profile":
+        rng = np.random.default_rng(seed)
+        if kernel == "shuffled":
+            # control: same synapse weights per EPG, shuffled partners (same pipeline after)
+            K = np.array([rng.permutation(row) for row in K])
+        elif kernel == "random_ring":
+            # control: true connectome, but the EPGs' ring positions shuffled
+            p = rng.permutation(n)
+            K = K[np.ix_(p, p)]
+        elif kernel == "none":
+            K = np.zeros_like(K)
+        if kernel in ("profile", "shuffled", "random_ring"):
             # the connectome's recurrence as a function of ring distance, averaged over EPGs
             # (the raw matrix has a few discrete fixed points; the bump drifts to them)
             prof = np.array([np.mean([K[i, (i + k) % n] for i in range(n)]) for k in range(n)])
             K = np.array([[prof[(j - i) % n] for j in range(n)] for i in range(n)])
             K = (K + K.T) / 2
-        elif kernel != "raw":
+        elif kernel not in ("raw", "none"):
             raise ValueError(kernel)
         self.K = K
         self.tau, self.gain, self.inh, self.bias, self.k_vis = tau, gain, inh, bias, k_vis
@@ -265,12 +276,13 @@ class FlyNavigator:
     view_search = False      # the 8x32 view is too coarse to pinpoint home (see RESULTS.md)
 
     def __init__(self, wiring="connectome", strip=STRIP, eta_home=0.5, eta_run=0.0, seed=0,
-                 k_vis=0.5, min_conf=0.0):
+                 k_vis=0.5, min_conf=0.0, kernel="profile"):
         self.min_conf = min_conf
-        self.name = "fly" if wiring == "connectome" else "fly_" + wiring
+        self.name = "fly" if wiring == "connectome" and kernel == "profile" else \
+            "fly_" + (wiring if wiring != "connectome" else "epg_" + kernel)
         data = load_data()
         self.ring = RingNeurons(data, strip, seed)
-        self.compass = EPGCompass(data, k_vis=k_vis)
+        self.compass = EPGCompass(data, k_vis=k_vis, kernel=kernel, seed=seed)
         self.syn = RingToEPG(data, self.ring, self.compass, wiring, seed)
         self.pi = PathIntegrator()
         self.mem = HomeMemory()

@@ -192,14 +192,15 @@ class TruthTracker:
 
 
 def make_nav(name):
-    from .baselines import DeadReckoning, ORBSnapshot
+    from .baselines import CNNPlace, DeadReckoning, ORBSnapshot
     from .fly import FlyNavigator
-    return {"fly": FlyNavigator, "dead_reckoning": DeadReckoning, "orb_snapshot": ORBSnapshot}[name]()
+    return {"fly": FlyNavigator, "dead_reckoning": DeadReckoning, "orb_snapshot": ORBSnapshot,
+            "cnn_place": CNNPlace}[name]()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot"])
+    ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot", "cnn_place"])
     ap.add_argument("--eye", default="frame", choices=["frame", "module"])
     ap.add_argument("--cam", default="0", help="webcam index, stream URL, or http://<xiao-ip>/capture")
     ap.add_argument("--flip", action="store_true", help="camera mounted upside down")

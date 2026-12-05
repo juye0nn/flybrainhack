@@ -67,33 +67,72 @@ the Petoi vision module's detections are drawn into the same strip, so the fly m
 Data: `data/ring_epg.npz`, built by `build_data.py` from the FlyWire Codex tables
 (CC BY 4.0; Dorkenwald et al. 2024, Schlegel et al. 2024, Eckstein et al. 2024).
 
-## Benchmark (simulator, 30 trials per cell, same seeds for all)
+## Benchmark: fly vs other visual homing models
 
-6 x 6 m room, home at a random spot, 40 random skills out (~1 m), then go home.
-The dog has an unknown stride factor (0.7-1.3), veer and turn-rate error, and a gyro bias.
-Success = stops within 0.20 m (one body length). Full table: [results/RESULTS.md](results/RESULTS.md).
+```bash
+python -m homing.bench                    # 9 brains x 8 conditions x 30 trials (~5 min, 4 cores)
+python -m homing.report                   # charts + results/COMPARISON.md (cost, energy, controls)
+python -m homing.sidebyside --seed 23     # same trial, four brains, side by side (GIF)
+python -m homing.sidebyside --seed 27 --scenario gyro_drift
+```
 
-| Scenario | Fly navigator | Dead reckoning | ORB snapshot + DR |
+The MobileNetV2 baseline downloads the ONNX model-zoo MobileNetV2 (14 MB, Apache-2.0) on first use.
+
+![side by side](results/sidebyside_gyro_drift_s27.gif)
+
+Full tables: [results/COMPARISON.md](results/COMPARISON.md) and [results/RESULTS.md](results/RESULTS.md).
+Charts: [success](results/chart_success.png), [resolution](results/chart_resolution.png),
+[cost](results/chart_cost.png), [controls](results/chart_controls.png),
+[final distance](results/chart_final_distance.png).
+
+6 x 6 m room, home at a random spot, 40 random skills out (~1 m), then go home. The dog has an
+unknown stride factor (0.7-1.3), veer and turn-rate error and a gyro bias. Success = stops within
+0.20 m (one body length).
+
+| Condition | Fly (FlyWire) | ORB snapshot + DR | MobileNetV2 + DR | Dead reckoning |
+|---|---|---|---|---|
+| Normal 160x120 camera | 73% | 83% | **90%** | 60% |
+| 40x30 camera | 63% | 53% | **93%** | 53% |
+| 20x15 camera | 60% | 63% | **73%** | 63% |
+| Petoi vision module (cards only) | **90%** | can't run | can't run | 67% |
+| Gyro bias 3 deg/s | 30% | 37% | **57%** | 0% |
+| Picked up + spun 180 deg | 10% | **60%** | 47% | 3% |
+| Camera covered | 63% | 63% | 63% | 63% |
+
+| Cost (per look unless noted) | Fly | ORB | MobileNetV2 |
 |---|---|---|---|
-| Normal 160x120 camera | 73% (0.11 m) | 60% (0.17 m) | **83% (0.10 m)** |
-| Low-res 32x24 camera | **77% (0.13 m)** | 53% (0.19 m) | 53% (0.19 m), ORB finds no features |
-| Petoi vision module (cards only) | **90% (0.08 m)** | 67% (0.16 m) | can't run (no image) |
-| Gyro bias 3 deg/s | 30% (0.26 m) | 0% (1.08 m) | **37% (0.28 m)** |
-| Camera covered after "remember" | 63% | 63% | 63% (all fall back to dead reckoning) |
-| Picked up and spun 180 deg | 10% | 3% | **60%** |
-| Compute per look | **0.2-0.4 ms** | 0 | 13.6 ms (~40x more) |
+| Measured compute (this PC) | **0.4 ms** | 6.5 ms | 5.3 ms |
+| Est. on the dog's ESP32-S3 | **0.3 ms, 0.035 mJ** | ~80 ms, ~10 mJ | ~1.25 s, ~150 mJ |
+| Compute energy per homing run (ESP32 est.) | **0.003 J** | 1 J | 14 J |
+| Memory incl. model | 161 kB | 362 kB | 14 MB |
+| Trained parameters / training data | **6 hand-set scalars, none** | 0, none | 3.5 M, ImageNet 1.28 M images |
 
-Success rate (median final distance from home).
+Energy is an estimate: MACs x 0.5 nJ for an ESP32-S3-class MCU (ORB: measured CPU time re-timed
+to 240 MHz); walking home itself costs ~100 J (return time x ~6 W), so on a laptop the compute
+energy of any of these is small; on the dog's own chip only the fly model runs in real time.
+
+**Connectome controls** (one change each, everything else equal):
+
+| Variant | Success (normal) | Success (gyro drift) |
+|---|---|---|
+| Fly, FlyWire EPG recurrence | 73% | 30% |
+| EPG recurrence shuffled (same weights, random partners) | 3% | 3% |
+| EPG ring order shuffled (true wiring, wrong ring positions) | 7% | 3% |
+| Raw unsymmetrised EPG matrix (bump drifts to fixed points) | 0% | 3% |
+| Ring neuron -> EPG synapses shuffled | 70% | 40% |
+| Camera ignored | 60% | 0% |
 
 What this shows, and what it doesn't:
-- The fly navigator beats dead reckoning everywhere vision is available (it corrects heading drift:
-  124 deg -> 27 deg heading error with a biased gyro), and beats ORB at low resolution and with the
-  detection-only vision module, at ~40x less compute (small enough for the ESP32).
-- ORB is better with a sharp camera, and much better after the dog is picked up and spun: the fly
-  ring attractor does not jump to a far-away visual heading (the bump resists), ORB just re-matches.
-- Controls: rewiring or equalising the ring->EPG synapses gives about the same results. So the
-  *specific* ring->EPG counts don't matter here; what the connectome contributes is the EPG ring
-  attractor (its recurrence profile) and the circuit layout. Honest limit.
-- The "view matching near home" search is implemented (`view_search`) but off for the fly: the
-  8 x 32 view changes too little within 0.4 m of home to localise better than path integration.
+- The connectome's EPG wiring (EPG->PEN->EPG excitation, EPG->Delta7->EPG inhibition, read along
+  the ring) is what makes the compass work: shuffle it and homing collapses (73% -> 3%).
+  The specific ring-neuron -> EPG counts do NOT matter here (shuffled: 70%). The ring order itself
+  was inferred from connectivity in the starter kit, so that control is partly circular.
+- Where the fly wins: compute and energy (~200x less than ORB, ~4000x less than MobileNetV2 on an
+  MCU), no training data, and the detection-only Petoi vision module (90% vs 67% dead reckoning;
+  the image-based models can't run on it). It beats dead reckoning whenever it can see.
+- Where the fly loses: with a good camera MobileNetV2 and ORB home more often; after being picked
+  up and spun, the ring attractor does not jump to a far-away visual heading (10% vs 60% ORB);
+  with a biased gyro MobileNetV2 is better (57% vs 30%).
+- The side-by-side gyro-drift GIF shows a trial where only the fly made it (seed 27); that is one
+  picked trial, the table above is the average picture.
 - The sim is a simplification: flat room, walls 2-4 m away, no people moving, no motion blur.

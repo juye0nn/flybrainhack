@@ -138,6 +138,8 @@ class Dog:
 
     def __init__(self, x, y, h, params: DogParams, rng):
         self.x, self.y, self.h, self.p, self.rng = x, y, h, params, rng
+        self.odo = 0.0          # true walked distance (m)
+        self.t = 0.0            # time spent in skills + pauses (s)
 
     def _gyro(self, w):
         g = w + self.p.gyro_bias + self.rng.normal(0, self.p.gyro_sd)
@@ -146,16 +148,19 @@ class Dog:
     def skill(self, name, dur):
         """Run 'walk' | 'left' | 'right' for dur seconds. Returns list of gyro samples."""
         n = max(1, int(round(dur / self.DT)))
+        self.t += n * self.DT + 0.2
         gy = []
         if name == "walk":
             dist = WALK_SPEED * dur * self.p.stride * (1 + self.rng.normal(0, self.p.stride_sd))
             dh = (self.p.veer + self.rng.normal(0, self.p.veer_sd)) * dur / SKILL_S
             for _ in range(n):
                 self.h = wrap(self.h + dh / n)
+                x0, y0 = self.x, self.y
                 self.x += dist / n * math.cos(self.h)
                 self.y += dist / n * math.sin(self.h)
                 lim = ROOM - 0.15
                 self.x, self.y = min(max(self.x, -lim), lim), min(max(self.y, -lim), lim)
+                self.odo += math.hypot(self.x - x0, self.y - y0)
                 gy.append(self._gyro(dh / n / self.DT))
         else:
             sgn = 1 if name == "left" else -1
