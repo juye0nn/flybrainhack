@@ -25,11 +25,25 @@ python run_dog.py --dry-run      # simulated dog, no hardware: should end with "
 python run_dog.py                # real Bittle on USB + Petoi AI vision module (port found automatically)
 ```
 
+**The mission** (home -> scan -> walk to the landmark -> walk back home):
+
+```bash
+python run_dog.py --dry-run --auto --target red                 # try it in the simulator first
+python run_dog.py --auto --cam http://<xiao-ip>/capture --target red   # camera sees a red strap on a bottle
+python run_dog.py --auto --target 39                            # vision module: landmark = class id 39
+```
+
+`--target` is the strap colour (red, orange, yellow, green, blue, purple, pink) when the eye is a
+camera, or the class id when the eye is the Petoi vision module. `--stop-width 50` makes it walk
+closer before turning back (default 35). Without `--auto`: press `h`, then `l`.
+
 At the prompt: `v` = what the camera sees, `h` = remember home, `m` = wander, `g` = go home, `q` = quit.
 Maps of each run: `logs/runs/<time>/map.png`.
 
-Compass choice: the robot uses the **starter kit's compass, upgraded** by default
-(`--compass kit`); add `--compass ours` for our own EPG-ring rewrite.
+Compass choice: by default the robot uses the EPG ring built from the starter kit's FlyWire
+central-complex pack (`homing/fly.py`); `--compass kit` runs the kit's own RingAttractor network,
+upgraded (`homing/kit_compass.py`). In the simulator mission (3 m to the landmark and back) the
+default came back to 0.30 m from home, the kit network to 1.3 m.
 
 ### What comes from the starter kit, what is ours
 
@@ -40,7 +54,8 @@ Compass choice: the robot uses the **starter kit's compass, upgraded** by defaul
 | Bittle serial/Bluetooth link, IMU reading, mock robot | **starter kit** (`flybrain_edge.bittle`) | `starter-kit/` |
 | Ring neurons (ER1/ER2/ER4d/ER4m) -> EPG synapses from FlyWire, visual compass learning | ours | `homing/fly.py`, `homing/data/ring_epg.npz` |
 | Path integration (home vector), home memory, skill controller | ours | `homing/fly.py`, `homing/agent.py` |
-| Alternative compass: our rewrite of the EPG ring | ours | `homing/fly.py` (`--compass ours`) |
+| Default compass: EPG ring whose recurrence is the kit pack's EPG->PEN->EPG and EPG->Delta7->EPG wiring | kit data, our dynamics | `homing/fly.py` |
+| Mission: scan for the landmark, walk to it, walk home | ours | `homing/agent.py` (`visit_landmark`) |
 
 Why the upgrade: the kit's own benchmark shows its network cannot keep heading from angular
 velocity alone (85 deg error, `compass_benchmark.json`; our check: 65 deg median over 42 s of

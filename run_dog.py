@@ -1,12 +1,14 @@
 """Run the fly navigator on the real Bittle, any OS. Finds the dog's USB port by itself.
 
+  python run_dog.py --auto --cam 0 --target red   # MISSION: remember home, scan, walk to the
+                                          # red-strapped bottle, walk back home (no key presses)
   python run_dog.py                       # dog on USB + Petoi AI vision module (default)
   python run_dog.py --cam http://<xiao-ip>/capture   # dog on USB + XIAO camera instead
   python run_dog.py --ble                 # dog over Bluetooth + vision module
   python run_dog.py --dry-run             # no hardware: simulated dog
   python run_dog.py --port COM5 ...       # pick the port yourself
 Any other option is passed on to `python -m homing.live` (e.g. --classes 1,2,3 --flip --gif).
-Keys: v = what the eye sees, h = remember home, m = wander, g = go home, q = quit.
+Keys: h = remember home, l = landmark then home, v = what the eye sees, g = go home, q = quit.
 """
 import glob
 import subprocess
@@ -34,6 +36,8 @@ def find_ports():
 
 def main():
     args = sys.argv[1:]
+    if "--auto" in args:                 # whole mission without key presses
+        args = [a for a in args if a != "--auto"] + ["--script", "hl"]
     cmd = [sys.executable, "-m", "homing.live"]
     hw = not any(a in args for a in ("--dry-run", "--mock", "--ble"))
     if hw and "--port" not in args:

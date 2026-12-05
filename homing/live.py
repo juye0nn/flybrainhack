@@ -14,7 +14,8 @@
   # ground truth from the overhead camera tracker (chase/tracker.py; dog = the "prey" stickers)
   python -m homing.live --port PORT --cam URL --track-cam 1
 
-Keys at the prompt:  v = print what the eye sees now (check landmarks + left/right sign)
+Keys at the prompt:  l = THE MISSION: scan, walk to the landmark (--target), then walk home
+                     v = print what the eye sees now (check landmarks + left/right sign)
                      h = remember home (turns one full circle in place)
                      g = go home      w/a/d = walk / turn left / turn right (one skill)
                      m = wander: N random skills away from home (default 20)
@@ -35,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .agent import do, go_home, remember_home
+from .agent import do, go_home, remember_home, visit_landmark
 from .eye import FOV_H, View
 from .fly import wrap
 
@@ -75,11 +76,35 @@ class FrameEye:
             img = cv2.rotate(img, cv2.ROTATE_180)
         return img
 
+    # coloured-strap detector for a plain camera (HSV hue ranges, OpenCV units 0-179)
+    HUES = {"red": [(0, 8), (170, 179)], "orange": [(9, 20)], "yellow": [(21, 34)],
+            "green": [(35, 85)], "blue": [(90, 130)], "purple": [(131, 160)], "pink": [(161, 169)]}
+
+    def colour_dets(self, img):
+        cv2 = self.cv2
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        W = img.shape[1]
+        out = []
+        for name, ranges in self.HUES.items():
+            m = sum(cv2.inRange(hsv, (lo, 120, 70), (hi, 255, 255)) for lo, hi in ranges)
+            m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+            n, _, st, cen = cv2.connectedComponentsWithStats(m)
+            if n <= 1:
+                continue
+            i = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+            if st[i, cv2.CC_STAT_AREA] < 0.002 * m.size:
+                continue
+            bearing = -(cen[i][0] - W / 2) / (W / 2) * FOV_H / 2
+            out.append((name, float(bearing), float(st[i, cv2.CC_STAT_WIDTH]) / W * 160))
+        return out
+
     def look(self):
         img = self.frame()
         g = self.cv2.cvtColor(img, self.cv2.COLOR_BGR2GRAY)
         g = self.cv2.resize(g, (160, 120), interpolation=self.cv2.INTER_AREA)
-        return View.from_frame(g)
+        v = View.from_frame(g)
+        v.dets = self.colour_dets(img)
+        return v
 
 
 class ModuleEye:
@@ -210,7 +235,7 @@ class TruthTracker:
         return None
 
 
-def make_nav(name, compass="kit"):
+def make_nav(name, compass="ours"):
     from .baselines import CNNPlace, DeadReckoning, ORBSnapshot
     from .fly import FlyNavigator
     if name == "fly":
@@ -222,8 +247,9 @@ def make_nav(name, compass="kit"):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--nav", default="fly", choices=["fly", "dead_reckoning", "orb_snapshot", "cnn_place"])
-    ap.add_argument("--compass", default="kit", choices=["kit", "ours"],
-                    help="kit = starter kit's compass, upgraded (default); ours = our EPG ring rewrite")
+    ap.add_argument("--compass", default="ours", choices=["ours", "kit"],
+                    help="ours = EPG ring built from the starter kit's FlyWire central-complex pack (default); "
+                         "kit = the kit's RingAttractor network, upgraded (homing/kit_compass.py)")
     ap.add_argument("--eye", default="frame", choices=["frame", "module"])
     ap.add_argument("--cam", default="0", help="webcam index, stream URL, or http://<xiao-ip>/capture")
     ap.add_argument("--flip", action="store_true", help="camera upside down / vision module left-right swapped")
@@ -236,6 +262,10 @@ def main():
     ap.add_argument("--track-cam", help="overhead camera for ground truth (chase/tracker.py)")
     ap.add_argument("--calib", help="tracker calibration json (default chase/calib.json)")
     ap.add_argument("--wander", type=int, default=20)
+    ap.add_argument("--target", default="red",
+                    help="landmark to walk to: vision-module class id (e.g. 2) or strap colour for a camera (red, blue, ...)")
+    ap.add_argument("--stop-width", type=float, default=35.0,
+                    help="landmark width (160-px units) at which the dog has arrived; bigger = closer")
     ap.add_argument("--notes", default="")
     ap.add_argument("--gif", action="store_true", help="also save a replay GIF of each run")
     ap.add_argument("--script", help="run these keys without prompting, e.g. 'hmg'")
@@ -244,7 +274,7 @@ def main():
     nav = make_nav(a.nav, a.compass)
     if a.nav == "fly":
         print("compass:", "starter kit RingAttractor, upgraded (homing/kit_compass.py)" if a.compass == "kit"
-              else "our FlyWire EPG ring (homing/fly.py)")
+              else "EPG ring from the starter kit's FlyWire pack (homing/fly.py)")
     if a.dry_run:
         io = DryIO()
         eye_name = "sim"
@@ -270,7 +300,7 @@ def main():
                     break
                 k = keys.pop(0)
             else:
-                k = input("[h]ome  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [v]iew  [q]uit > ").strip()[:1]
+                k = input("[h]ome  [l]andmark+back  [g]o home  [m]wander  [w]alk  [a]left  [d]right  [v]iew  [q]uit > ").strip()[:1]
             if k == "q":
                 break
             if k == "v":                          # what the eye sees right now
@@ -295,14 +325,21 @@ def main():
             elif k in ("w", "a", "d"):
                 do(io, nav, {"w": "walk", "a": "left", "d": "right"}[k], 0.5)
                 print("estimated home: %.2f m at %+.0f deg" % (nav.home_vector()[0], math.degrees(wrap(nav.home_vector()[1] - nav.heading))))
-            elif k == "m":
+            elif k == "l":                          # the mission: landmark, then home
+                rec.phase = "out"
+                res = visit_landmark(io, nav, a.target, a.stop_width)
+                print(f"landmark: {res}; estimated home {nav.home_vector()[0]:.2f} m away")
+                if res != "arrived":
+                    print("  (landmark not reached; going home anyway)")
+                k = "g"                                  # and straight back home
+            if k == "m":
                 for _ in range(a.wander):
                     u = random.random()
                     do(io, nav, "walk" if u < 0.7 else ("left" if u < 0.85 else "right"),
                        0.5 if u < 0.7 else random.uniform(0.3, 1.0))
                     nav.see(io.look())
                 print("wandered; estimated home: %.2f m away" % nav.home_vector()[0])
-            elif k == "g":
+            if k == "g":
                 trial = datetime.now().strftime("%Y%m%d_%H%M%S") + "_" + a.nav
                 steps = []
                 out_pose = truth.pose() if truth else (io.true_pose() if a.dry_run else None)

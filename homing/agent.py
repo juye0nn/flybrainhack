@@ -102,6 +102,46 @@ def go_home(io, nav, max_decisions=150, search_budget=40, fam_frac=0.85, log=Non
     return "max_decisions", max_decisions
 
 
+def _target(view, target):
+    """(bearing, width) of the biggest detection of the target class in this view, or None."""
+    best = None
+    for cls, bearing, width in (getattr(view, "dets", None) or []):
+        if str(cls) == str(target) and (best is None or width > best[1]):
+            best = (bearing, width)
+    return best
+
+
+def visit_landmark(io, nav, target, stop_width=35.0, max_steps=80, log=None):
+    """Scan for the landmark, walk to it, stop when it looks big (close). Path integration and
+    the compass keep running the whole time, so go_home() can bring the dog back afterwards.
+    target: vision-module class id, or a colour name for a camera frame ('red', 'blue', ...).
+    stop_width: landmark width (in 160-px image units) that counts as 'arrived'.
+    Returns 'arrived' | 'not_found' | 'lost' | 'max_steps'."""
+    scan_turns, lost = 0, 0
+    for k in range(max_steps):
+        view = io.look()
+        nav.see(view)
+        t = _target(view, target)
+        if log is not None:
+            log(k, "landmark", *nav.home_vector(), None)
+        if t is None:
+            if scan_turns * 0.4 * TURN_RATE > 2 * math.pi + 0.3:
+                return "not_found" if lost == 0 else "lost"
+            do(io, nav, "left", 0.4)                    # scan: turn ~24 deg and look again
+            scan_turns += 1
+            continue
+        lost, scan_turns = lost + (scan_turns > 0), 0
+        bearing, width = t
+        print(f"  landmark {target}: bearing {math.degrees(bearing):+.0f} deg, width {width:.0f}")
+        if width >= stop_width:
+            return "arrived"
+        if abs(bearing) > math.radians(12):
+            do(io, nav, "left" if bearing > 0 else "right", min(abs(bearing) / TURN_RATE, 1.0))
+        else:
+            do(io, nav, "walk", SKILL_S)
+    return "max_steps"
+
+
 # ---------------------------------------------------------------- simulator io
 class SimIO:
     def __init__(self, room, dog, rng, eye="frame", frame_res=(120, 160), strip=(8, 32),
@@ -128,4 +168,6 @@ class SimIO:
         H, W = self.frame_res
         img = self.room.render(x, y, h, self.rng, w=W, hh=H,
                                gain=1.0 + self.rng.normal(0, 0.05))
-        return View.from_frame(img, self.strip)
+        v = View.from_frame(img, self.strip)
+        v.dets = self.room.detect(x, y, h, self.rng)     # what a detector would report too
+        return v
