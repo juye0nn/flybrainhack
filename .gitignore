@@ -7,3 +7,5 @@ logs/
 *.csv.gz
 .DS_Store
 homing/data/*.onnx
+starter-kit/
+.venv/
