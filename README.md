@@ -7,6 +7,27 @@ a MobileNetV2 neural net and plain dead reckoning, in simulation, plus code for 
 
 ![same trial, four brains](homing/results/sidebyside_gyro_drift_s27.gif)
 
+## Run on your computer
+
+Needs Python 3.9+ and git. Once:
+
+```bash
+git clone https://github.com/juye0nn/flybrainhack
+cd flybrainhack
+bash setup.sh            # Mac / Linux   (Windows: setup.bat)
+```
+
+Every time (Windows: `.venv\Scripts\activate` instead of `source`):
+
+```bash
+source .venv/bin/activate
+python run_dog.py --dry-run      # simulated dog, no hardware: should end with "map of the way home"
+python run_dog.py                # real Bittle on USB + Petoi AI vision module (port found automatically)
+```
+
+At the prompt: `v` = what the camera sees, `h` = remember home, `m` = wander, `g` = go home, `q` = quit.
+Maps of each run: `logs/runs/<time>/map.png`.
+
 ## Results in one page
 
 **The fly model** (`homing/fly.py`): 107 visual ring neurons -> 47 EPG compass neurons (FlyWire
