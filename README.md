@@ -1,240 +1,243 @@
-# 🪰🐕 Fly-brain Guide Dog: 파리 뇌 회로로 다가오는 장애물 감지
+# 🪰🐕 Fly-brain Guide Dog: detecting approaching obstacles with a fruit-fly visual circuit
 
-초파리가 다가오는 물체를 피할 때 쓰는 시각 회로(T4/T5 → LPLC2 → Giant Fiber)를 그대로 본떠서,
-카메라 영상에서 **"나한테 다가오는 것"만** 골라내고 Bittle 로봇 강아지를 멈추거나 옆으로 피하게 하는 코드입니다.
+This code copies the visual circuit a fruit fly uses to escape approaching objects (T4/T5 → LPLC2 → Giant Fiber).
+It picks out **only things moving toward the camera** and makes a Petoi Bittle robot dog stop or step aside.
 
-- 노트북 웹캠으로 지금 바로 돌릴 수 있고, 내일은 소스만 ESP32-S3 카메라 주소로 바꾸면 됩니다.
-- 카메라나 로봇이 없어도 **합성 영상**으로 전부 테스트됩니다.
-- 비교 기준(baseline): 프레임 차분, MobileNet 물체 감지. 벤치마크가 숫자 표를 CSV/Markdown으로 뽑아 줍니다.
+- Runs on a laptop webcam right now. On hackathon day, switch the source to the ESP32-S3 camera URL.
+- Everything can be tested with **synthetic video**, no camera or robot needed.
+- Baselines for comparison: frame differencing and a MobileNet object detector. The benchmark writes a numbers table as CSV/Markdown.
 
 ---
 
-## 1. 설치 (오늘 밤, 5분)
+## 1. Install (5 minutes)
 
-Python 3.9 이상이 필요합니다. 터미널(Mac) 또는 PowerShell(Windows)을 열고 이 폴더로 이동하세요.
+Requires Python 3.9+. Open Terminal (Mac) or PowerShell (Windows) and go to this folder.
 
 ### Mac
 ```bash
-cd flydog
+cd flybrainhack
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt          # numpy, opencv, pyserial
-python tests/selftest.py                 # SELFTEST PASSED 나오면 OK
+python tests/selftest.py                 # OK if it prints SELFTEST PASSED
 ```
-- 웹캠 처음 켤 때 **시스템 설정 → 개인정보 보호 및 보안 → 카메라**에서 터미널(또는 VS Code)을 허용해야 합니다. 허용 후 터미널을 재시작하세요.
+- The first time you use the webcam, allow Terminal (or VS Code) under **System Settings → Privacy & Security → Camera**, then restart the terminal.
 
 ### Windows
 ```powershell
-cd flydog
+cd flybrainhack
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 python tests\selftest.py
 ```
-- `activate`에서 "스크립트 실행 안 됨" 에러가 나면: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` 한 번 실행.
+- If `activate` fails with "running scripts is disabled", run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once.
 
-### (선택) MobileNet 베이스라인 + 커넥톰 로더
+### (Optional) MobileNet baseline + connectome loader
 ```bash
-pip install -r requirements-ml.txt       # torch, torchvision, pandas, bleak (용량 큼, 1~2GB)
+pip install -r requirements-ml.txt       # torch, torchvision, pandas, bleak (large, 1-2 GB)
 ```
-- Mac(애플 실리콘)·Windows 모두 위 명령 그대로 됩니다. 처음 실행할 때 MobileNet 가중치(약 14MB)를 인터넷에서 받으니 **해커톤 가기 전에 한 번 돌려 두세요**:
+- Works as-is on Mac (Apple Silicon) and Windows. The first run downloads MobileNet weights (~14 MB), so **run it once before the hackathon**:
   `python benchmark.py --synthetic --seeds 1 --detectors mobilenet`
 
 ---
 
-## 2. 오늘 밤 해볼 것 (기기 없이)
+## 2. Try it without hardware
 
 ```bash
-# ① 합성 영상으로 실시간 데모 (카메라 필요 없음). q = 종료
+# 1) Live demo on synthetic video (no camera). q = quit
 python live.py --source synthetic:all
 
-# ② 노트북 웹캠으로 실시간 데모. 손이나 공을 카메라 쪽으로 쭉 가까이 가져와 보세요
+# 2) Live demo on the laptop webcam. Move a hand or ball straight toward the camera
 python live.py --source 0
 
-# ③ 베이스라인과 비교
+# 3) Compare with the baseline
 python live.py --source 0 --detector framediff
 
-# ④ 숫자 표 뽑기 (합성 영상 45개 × 감지기 4개)
+# 4) Numbers table (45 synthetic clips x 4 detectors)
 python benchmark.py --synthetic --detectors fly,fly_noego,fly_noinh,framediff
 ```
 
-화면 보는 법:
-- **하늘색 화살표**: T4/T5 운동 감지기 출력(몸이 흔들리는 성분은 빼고 남은 움직임)
-- **빨간 원**: LPLC2 유닛. 커지고 진해질수록 그 자리에서 "팽창"이 감지되는 중
-- **오른쪽 막대(GF)**: Giant Fiber 막전위. 노란 선(임계값)을 넘으면 `DANGER from left/center/right`
-- 아래 `robot: ...`: 로봇에게 보낸 명령 (기본은 dry-run이라 터미널에 출력만 됨)
+Reading the display:
+- **Cyan arrows**: T4/T5 motion detector output (after removing the robot's own body motion)
+- **Red circles**: LPLC2 units. Bigger and brighter = expansion detected at that spot
+- **Right bar (GF)**: Giant Fiber membrane potential. Crossing the yellow line (threshold) shows `DANGER from left/center/right`
+- `robot: ...` at the bottom: the command sent to the robot (default is dry-run, which only prints to the terminal)
 
-키: `q` 종료, `space` 정답 표시 토글("지금 진짜 위험 상황"이라고 로그에 기록), `r` 로봇 on/off, `p` 일시정지.
-모든 프레임이 `logs/live_*.csv`에 지연시간·감지 여부와 함께 저장됩니다.
+Keys: `q` quit, `space` toggle ground truth ("a real threat is happening now", written to the log), `r` robot on/off, `p` pause.
+Every frame is saved to `logs/live_*.csv` with latency and detection.
 
-`demo/fly_vs_framediff.mp4`에 왼쪽 파리 회로, 오른쪽 프레임 차분을 나란히 돌린 영상이 있습니다.
+`demo/fly_vs_framediff.mp4` shows the fly circuit (left) and frame differencing (right) side by side.
 
 ---
 
-## 3. 파리 회로 구조와, 무엇이 "진짜 파리"에서 왔는지
+## 3. Circuit structure, and what comes from the real fly
 
 ```
-카메라 → [망막/라미나] 64×48 흑백, 밝아짐(ON)/어두워짐(OFF) 분리
-       → [T4(ON), T5(OFF)] Reichardt 운동 감지기, 오른/왼/위/아래 4방향 = 로뷸라 플레이트 4개 층
-       → [HS/VS 광역 세포] 화면 전체 움직임(평행이동·회전·확대) 추정해서 빼기 = 자기 몸 흔들림 제거
-       → [LPLC2] 각 유닛이 자기 수용장의 4사분면에서 "바깥쪽" 움직임을 모음 (AND처럼 4방향이 다 있어야 반응)
-                 + [LPi] 같은 사분면의 "안쪽" 움직임은 억제 → 옆으로 지나가는 물체, 멀어지는 물체 무시
-       → [LC4] 어두운 영역이 빠르게 커지는 것
-       → [Giant Fiber (DNp01)] LPLC2+LC4 적분, 임계값 → DANGER + 방향(왼/가운데/오른)
-       → Bittle: 왼쪽 위협 → 오른쪽으로 비킴, 오른쪽 → 왼쪽, 정면 → 정지
+camera → [retina/lamina] 64x48 grayscale, split into brightening (ON) / darkening (OFF)
+       → [T4 (ON), T5 (OFF)] Reichardt motion detectors, right/left/up/down = the 4 lobula plate layers
+       → [HS/VS wide-field cells] estimate whole-field motion (translation, rotation, zoom) and subtract it
+                                  = removes the robot's own shaking
+       → [LPLC2] each unit collects OUTWARD motion in the 4 quadrants of its receptive field
+                 (AND-like: needs all 4 directions to respond)
+                 + [LPi] inward motion in the same quadrant inhibits it
+                   → ignores objects passing sideways and objects moving away
+       → [LC4] dark regions growing quickly
+       → [Giant Fiber (DNp01)] integrates LPLC2 + LC4, threshold → DANGER + direction (left/center/right)
+       → Bittle: threat on left → step right, threat on right → step left, head-on → stop
 ```
 
-### 솔직하게: 커넥톰에서 온 것 vs 손으로 정한 것
+### Honestly: what comes from the connectome vs. what is hand-set
 
-| 부분 | 출처 |
+| Part | Source |
 |---|---|
-| **회로 구조** (어떤 세포가 어떤 세포에 연결되는지: T4/T5 4층 → LPLC2 사분면, LPi 억제, LPLC2·LC4 → Giant Fiber) | 초파리 연구 결과에서 가져온 연결 구조 (Klapoetke et al. 2017 Nature, Ache et al. 2019, FlyWire 커넥톰) |
-| **가중치 4종** (`layer_w` 층별 입력 비율, `inh_w` 억제 세기, `gf_w_lplc2`/`gf_w_lc4` GF 입력 비율) | `connectome_weights.json`이 있으면 **FlyWire 실제 시냅스 개수**에서 계산. 없으면 손으로 정한 기본값 |
-| 시간 상수, 임계값, 해상도, 수용장 크기, 자기운동 억제 세기 | **손으로 튜닝** (합성 영상 기준) |
-| 개별 뉴런 수천 개를 1:1로 시뮬레이션 | **안 함**. 세포 "종류" 단위로 압축한 모델입니다 |
+| **Circuit structure** (which cell types connect to which: T4/T5 4 layers → LPLC2 quadrants, LPi inhibition, LPLC2 and LC4 → Giant Fiber) | Wiring from fruit-fly research (Klapoetke et al. 2017 Nature, Ache et al. 2019, FlyWire connectome) |
+| **4 weight groups** (`layer_w` per-layer input ratio, `inh_w` inhibition strength, `gf_w_lplc2`/`gf_w_lc4` GF input ratio) | Computed from **real FlyWire synapse counts** if `connectome_weights.json` exists; otherwise hand-set defaults |
+| Time constants, thresholds, resolution, receptive field size, ego-motion suppression strength | **Hand-tuned** (on synthetic video) |
+| Simulating thousands of individual neurons 1:1 | **Not done**. The model is compressed to the cell-TYPE level |
 
-현재 들어 있는 기본값은 **손으로 정한 값**입니다(`weights_source: hand-coded`). 실제 커넥톰 숫자를 넣으려면:
+The defaults currently in the code are **hand-set** (`weights_source: hand-coded`). To use real connectome numbers:
 
-1. https://codex.flywire.ai 에 구글 계정으로 로그인 → Download 메뉴(FAFB 데이터셋)에서
-   `consolidated_cell_types.csv.gz`, `connections_princeton.csv.gz` 다운로드 (connections 파일이 크니 시간 여유 있게)
-2. `pip install pandas` 후
+1. Sign in to https://codex.flywire.ai with a Google account → Download (FAFB dataset):
+   `consolidated_cell_types.csv.gz` and `connections_princeton.csv.gz` (the connections file is large, allow time)
+2. `pip install pandas`, then
    ```bash
    python -m flydog.connectome --types consolidated_cell_types.csv.gz --connections connections_princeton.csv.gz
    ```
-3. `connectome_weights.json`이 생기고, 이후 `fly` 감지기가 자동으로 사용합니다. `fly_hand`는 계속 손 가중치를 씁니다.
-   → 벤치마크에 `--detectors fly,fly_hand,...`를 넣으면 "커넥톰 가중치 vs 손 가중치" 비교도 표로 나옵니다.
-   가중치가 바뀌면 임계값을 다시 맞춰야 할 수 있습니다(아래 6번).
+3. This writes `connectome_weights.json`, which the `fly` detector then uses automatically. `fly_hand` keeps the hand-set weights.
+   → Add `--detectors fly,fly_hand,...` to the benchmark to get a "connectome weights vs hand weights" comparison.
+   You may need to re-tune the threshold after the weights change (see section 6).
 
-로더는 가짜 미니 데이터로만 테스트했습니다. 실제 파일의 컬럼 이름이 다르면 에러 메시지에 실제 컬럼 목록이 나오니, 그걸 보고 `flydog/connectome.py`의 `_pick(...)` 후보에 추가하면 됩니다.
+The loader has only been tested on a fake mini dataset. If the real files use different column names, the error message lists the actual columns; add them to the `_pick(...)` candidates in `flydog/connectome.py`.
 
 ---
 
-## 4. 벤치마크 (발표용 숫자 표)
+## 4. Benchmark (numbers table for the presentation)
 
 ```bash
-python benchmark.py --synthetic                                    # 합성 영상
-python benchmark.py --clips clips                                   # 직접 찍은 영상
+python benchmark.py --synthetic                                    # synthetic video
+python benchmark.py --clips clips                                   # your own recorded clips
 python benchmark.py --synthetic --clips clips --detectors fly,fly_noego,fly_noinh,framediff,mobilenet
 ```
-결과: `results/trials_*.csv` (영상 1개 × 감지기 1개당 한 줄), `results/summary_*.csv`, `results/summary_*.md` (발표 슬라이드에 바로 붙이는 표).
+Output: `results/trials_*.csv` (one row per clip x detector), `results/summary_*.csv`, `results/summary_*.md` (table ready to paste into slides).
 
-| 지표 | 뜻 |
+| Metric | Meaning |
 |---|---|
-| hit_rate | 위협 영상 중 경보가 울린 비율 |
-| false_alarm_rate | 위협 없는 영상(옆으로 지나감, 멀어짐, 몸 흔들림, 앞으로 걷기, 정지)에서 경보가 울린 비율 |
-| mean_warning_ms | 충돌 몇 ms **전에** 경보가 울렸는지 (클수록 좋음) |
-| direction_acc | 왼/가운데/오른 방향을 맞힌 비율 |
-| latency_ms, fps | 프레임 1장 처리 시간 |
-| params | 조정 가능한 파라미터 수 |
+| hit_rate | share of threat clips where the alarm fired |
+| false_alarm_rate | share of safe clips (passing sideways, moving away, body shake, walking forward, static) where the alarm fired |
+| mean_warning_ms | how many ms **before** collision the alarm fired (higher is better) |
+| direction_acc | share where left/center/right was correct |
+| latency_ms, fps | processing time per frame |
+| params | number of tunable parameters |
 
-### 지금 합성 영상 결과 (5 seeds, 이 컨테이너 CPU 기준)
+### Current synthetic results (5 seeds, measured on a cloud CPU)
 
 | detector | hit_rate | false_alarm_rate | mean_warning_ms | direction_acc | latency_ms | params |
 |---|---|---|---|---|---|---|
-| **fly** (전체 회로) | 20/20 | **0/25** | 455 | **20/20** | 0.9 | 21 |
-| fly_noego (자기운동 억제 끔) | 20/20 | 1/25 | 527 | 19/20 | 1.0 | 21 |
-| fly_noinh (LPi 억제 끔) | 20/20 | 5/25 | 525 | 20/20 | 1.0 | 21 |
-| framediff (프레임 차분) | 20/20 | 10/25 | 563 | 15/20 | 0.1 | 3 |
-| mobilenet (SSDLite-MobileNetV3) | 내일 측정 | | | | 여기선 ~45 | 3,440,060 |
+| **fly** (full circuit) | 20/20 | **0/25** | 455 | **20/20** | 0.9 | 21 |
+| fly_noego (ego-motion suppression off) | 20/20 | 1/25 | 527 | 19/20 | 1.0 | 21 |
+| fly_noinh (LPi inhibition off) | 20/20 | 5/25 | 525 | 20/20 | 1.0 | 21 |
+| framediff (frame differencing) | 20/20 | 10/25 | 563 | 15/20 | 0.1 | 3 |
+| mobilenet (SSDLite-MobileNetV3) | measure on the day | | | | ~45 here | 3,440,060 |
 
-읽는 법: 파리 회로는 경보가 약 0.1초 늦는 대신 **오경보가 0**입니다. 프레임 차분은 몸이 흔들리거나 물체가 멀어질 때도 다 울립니다.
-`fly_noinh`가 멀어지는 물체에 오경보를 내는 걸 보면 **LPi 억제 배선이 실제로 일을 한다**는 걸 보여줄 수 있습니다.
+How to read it: the fly circuit alarms about 0.1 s later but with **zero false alarms**. Frame differencing also fires when the robot shakes or an object moves away.
+`fly_noinh` false-alarms on receding objects, which shows that **the LPi inhibitory wiring actually does work**.
 
-⚠️ 주의: 임계값을 이 합성 영상으로 맞췄기 때문에 합성 결과는 파리 회로에 유리합니다. **발표에는 실제 카메라로 찍은 영상 결과를 꼭 같이 넣으세요.**
-MobileNet은 이 환경에서 사전학습 가중치를 받을 수 없어 속도만 확인했습니다(정확도 미측정).
+⚠️ Caveat: thresholds were tuned on this synthetic video, so synthetic results favor the fly circuit. **Include results from real camera clips in the presentation.**
+MobileNet pretrained weights could not be downloaded in the test environment, so only its speed was checked (accuracy not measured).
 
-### 실제 영상 찍기 (내일)
+### Recording real clips
 ```bash
-python record.py --label loom --source <카메라>        # 공 굴리기, 사람이 걸어오기. r=녹화 시작/끝, c=부딪히는 순간 표시
-python record.py --label loom_left --source <카메라>   # 왼쪽에서 다가옴 (방향 정답 포함)
-python record.py --label none --source <카메라>        # 옆으로 지나가기, 멀어지기, 로봇 걷기만
+python record.py --label loom --source <camera>        # ball rolling, person walking toward it. r = start/stop, c = mark the moment of impact
+python record.py --label loom_left --source <camera>   # approaching from the left (includes direction ground truth)
+python record.py --label none --source <camera>        # passing sideways, moving away, robot walking only
 ```
-`clips/labels.csv`에 정답이 자동 기록됩니다. 위협 영상 10개 + 안전 영상 10개 정도면 표가 그럴듯해집니다.
+Ground truth is written to `clips/labels.csv` automatically. About 10 threat clips + 10 safe clips make a convincing table.
 
 ---
 
-## 5. 내일 하드웨어 연결
+## 5. Hardware setup
 
-### ESP32-S3 카메라 (Seeed XIAO ESP32S3 Sense)
-1. Arduino IDE → 보드 매니저에서 **esp32 by Espressif** 설치 → 보드: **XIAO_ESP32S3**, Tools → PSRAM: **OPI PSRAM**
-2. File → Examples → ESP32 → Camera → **CameraWebServer** 열기
-3. 카메라 모델을 `CAMERA_MODEL_XIAO_ESP32S3`로 설정(`board_config.h` 또는 .ino 상단의 #define), `ssid`/`password`에 WiFi 입력
-4. 업로드 → 시리얼 모니터(115200)에 IP가 나옴 → 브라우저에서 `http://<IP>` 열어 해상도를 **QVGA(320×240)** 로 설정
+### ESP32-S3 camera (Seeed XIAO ESP32S3 Sense)
+1. Arduino IDE → Boards Manager: install **esp32 by Espressif** → board: **XIAO_ESP32S3**, Tools → PSRAM: **OPI PSRAM**
+2. Open File → Examples → ESP32 → Camera → **CameraWebServer**
+3. Set the camera model to `CAMERA_MODEL_XIAO_ESP32S3` (`#define` in `board_config.h` or at the top of the .ino), and fill in `ssid`/`password`
+4. Upload → the Serial Monitor (115200) prints the IP → open `http://<IP>` in a browser and set resolution to **QVGA (320x240)**
 5. ```bash
    python live.py --source http://<IP>:81/stream
    ```
-- 노트북과 ESP32가 **같은 2.4GHz WiFi**에 있어야 합니다. 해커톤 WiFi가 기기끼리 통신을 막으면 **휴대폰 핫스팟**을 쓰세요.
-- 코드가 항상 최신 프레임만 가져오므로 WiFi가 느려도 지연이 쌓이지 않습니다.
-- 카메라 없이 이 경로를 테스트하려면: `python tests/fake_esp32_stream.py` 후 `python live.py --source http://127.0.0.1:8081/stream`
+- The laptop and ESP32 must be on the **same 2.4 GHz WiFi**. If the venue WiFi blocks device-to-device traffic, use a **phone hotspot**.
+- The code always grabs only the newest frame, so latency does not pile up on slow WiFi.
+- To test this path without a camera: `python tests/fake_esp32_stream.py`, then `python live.py --source http://127.0.0.1:8081/stream`
 
 ### Bittle
 ```bash
-python live.py --source http://<IP>:81/stream --robot dry                # 먼저 dry-run으로 명령만 확인
-python live.py --source http://<IP>:81/stream --robot serial             # USB 케이블 (포트 자동 탐색)
-python live.py --source ... --robot serial --port /dev/cu.usbserial-XXXX # Mac에서 포트 직접 지정
+python live.py --source http://<IP>:81/stream --robot dry                # dry-run first: only prints commands
+python live.py --source http://<IP>:81/stream --robot serial             # USB cable (port auto-detected)
+python live.py --source ... --robot serial --port /dev/cu.usbserial-XXXX # set the port manually on Mac
 python live.py --source ... --robot serial --port COM5                   # Windows
 ```
-- 보내는 명령(Petoi 시리얼 프로토콜, 115200 baud): `kbalance` 정지 자세, `kwkL`/`kwkR` 왼/오른쪽으로 걷기(1.2초 후 자동 정지), `kbk` 뒤로.
-- 정책: 왼쪽 위협 → 오른쪽으로 비킴, 오른쪽 → 왼쪽, 정면 → 즉시 정지. 연속 반응 방지 2초 쿨다운. `flydog/bittle.py`의 `react()`에서 바꿀 수 있습니다.
-- 포트가 안 보이면 USB 어댑터 드라이버(CH340) 설치가 필요할 수 있습니다. Petoi Desktop App에서 연결이 되는지 먼저 확인하세요.
-- 블루투스 동글을 페어링해서 시리얼 포트로 잡히면 그 포트를 `--port`에 넣으면 됩니다. `--robot ble`(bleak) 모드는 **테스트하지 못한 코드**입니다. 내일은 USB가 가장 안전합니다.
+- Commands sent (Petoi serial protocol, 115200 baud): `kbalance` stand still, `kwkL`/`kwkR` walk left/right (auto-stops after 1.2 s), `kbk` back.
+- Policy: threat on left → step right, on right → step left, head-on → stop immediately. 2 s cooldown between reactions. Change it in `react()` in `flydog/bittle.py`.
+- If no port shows up, you may need the USB adapter driver (CH340). Check the connection works in the Petoi Desktop App first.
+- If a paired Bluetooth dongle shows up as a serial port, pass that port to `--port`. The `--robot ble` mode (bleak) is **untested**. USB is the safest choice on the day.
 
 ---
 
-## 6. 튜닝 (실제 카메라에서 너무 예민하거나 둔할 때)
+## 6. Tuning (when it's too sensitive or too dull on a real camera)
 
-`flydog/fly_circuit.py`의 `FlyParams`:
-- `gf_threshold` (기본 0.012): 오경보가 많으면 올리고, 못 잡으면 내리세요. 화면의 GF 막대와 노란 선을 보면서 맞추면 됩니다.
-- `ego_gain` (30): 로봇이 걸을 때 오경보가 나면 올리세요.
-- `inh_w` (0.8): 옆으로 지나가는 사람에 반응하면 올리세요.
-- `lplc2_radius` (8): 멀리서 작은 물체를 더 일찍 잡고 싶으면 줄이세요.
+`FlyParams` in `flydog/fly_circuit.py`:
+- `gf_threshold` (default 0.012): raise it if there are many false alarms, lower it if it misses things. Tune while watching the GF bar and the yellow line.
+- `ego_gain` (30): raise it if the robot's walking causes false alarms.
+- `inh_w` (0.8): raise it if it reacts to people passing sideways.
+- `lplc2_radius` (8): lower it to catch small, distant objects earlier.
 
 ---
 
-## 7. 해커톤 당일 순서 제안 (11시~4시)
+## 7. Suggested hackathon schedule (11 AM - 4 PM)
 
-| 시간 | 할 일 |
+| Time | Task |
 |---|---|
-| 11:00–11:45 | ESP32 카메라 펌웨어 올리기, `live.py`로 스트림 확인 |
-| 11:45–12:30 | Bittle USB 연결, `--robot dry` → `--robot serial`로 `kbalance`/`kwkL` 동작 확인 |
-| 12:30–13:30 | 카메라를 머리에 붙이고 실제 환경에서 `gf_threshold`, `ego_gain` 튜닝 |
-| 13:30–14:30 | `record.py`로 위협/안전 영상 각각 10개 이상 녹화 → `benchmark.py` 실행해 표 만들기 |
-| 14:30–15:30 | 전체 데모 리허설 (공 굴리기 → 로봇이 피함), 영상 촬영 |
-| 15:30–16:00 | 발표 자료: 회로 그림 + 숫자 표 + 커넥톰 출처 정직하게 |
+| 11:00-11:45 | Flash ESP32 camera firmware, check the stream with `live.py` |
+| 11:45-12:30 | Connect Bittle over USB, check `kbalance`/`kwkL` with `--robot dry` → `--robot serial` |
+| 12:30-13:30 | Tape the camera to the head, tune `gf_threshold` and `ego_gain` in the real environment |
+| 13:30-14:30 | Record 10+ threat and 10+ safe clips with `record.py` → run `benchmark.py` to build the table |
+| 14:30-15:30 | Full demo rehearsal (roll a ball → robot dodges), record video |
+| 15:30-16:00 | Slides: circuit diagram + numbers table + honest connectome sourcing |
 
-### "기기 위에서 돌아간다" 조건에 대해
-지금 구조는 **카메라(ESP32) → WiFi → 노트북에서 계산 → 로봇**입니다. 파리 회로는 64×48 해상도에 파라미터 21개, 노트북에서 프레임당 1ms 정도라서
-ESP32-S3에 C로 옮기는 것도 가능한 크기입니다(MobileNet은 파라미터 340만 개). 다만 아직 옮기지는 않았고, 이 부분은 심사 기준을 보고 결정하세요.
+### About the "runs on a device" requirement
+The current setup is **camera (ESP32) → WiFi → compute on laptop → robot**. The fly circuit runs at 64x48 with 21 parameters, about 1 ms per frame on a laptop,
+so it is small enough to port to the ESP32-S3 in C (MobileNet has 3.4 million parameters). It has not been ported yet; decide based on the judging criteria.
 
-### 시간이 남으면 (선택)
-- **CPG 걸음 생성**: Bittle의 기본 걸음 대신 진동자 기반 걸음 (`m` 관절 명령)
-- **원샷 학습**: 특정 물체(예: 자전거)를 한 번 보여주고 기억해 더 민감하게 반응
+### If there's time left (optional)
+- **CPG gait**: oscillator-based walking instead of Bittle's built-in gait (`m` joint commands)
+- **One-shot learning**: show a specific object (e.g. a bicycle) once and react more strongly to it
 
 ---
 
-## 파일 구조
+## File layout
 
 ```
 flydog/
-  fly_circuit.py   파리 회로 (T4/T5, 자기운동 억제, LPLC2, LPi, LC4, Giant Fiber)
-  connectome.py    FlyWire Codex 파일 → connectome_weights.json
-  baselines.py     프레임 차분, MobileNet, 감지기 선택(make_detector)
-  sources.py       웹캠 / ESP32 MJPEG / 영상 파일 / 합성 영상 소스
-  synthetic.py     합성 테스트 장면 (다가옴 좌/중/우, 흔들림, 옆으로 지나감, 멀어짐, 앞으로 걷기 ...)
-  bittle.py        Bittle 컨트롤러 (dry / serial / ble)
-  viz.py           화살표·LPLC2·GF 막대 시각화
-live.py            실시간 데모 + 로봇 + CSV 로그
-record.py          벤치마크용 영상 녹화
-benchmark.py       감지기 비교 → CSV + Markdown 표
-tests/selftest.py  카메라 없이 동작 확인
-tests/fake_esp32_stream.py  가짜 ESP32 카메라 서버
-demo/              합성 영상 데모 (파리 vs 프레임 차분)
+  fly_circuit.py   fly circuit (T4/T5, ego-motion suppression, LPLC2, LPi, LC4, Giant Fiber)
+  connectome.py    FlyWire Codex files → connectome_weights.json
+  baselines.py     frame differencing, MobileNet, detector selection (make_detector)
+  sources.py       webcam / ESP32 MJPEG / video file / synthetic sources
+  synthetic.py     synthetic test scenes (approach left/center/right, shake, passing sideways, receding, walking forward ...)
+  bittle.py        Bittle controller (dry / serial / ble)
+  viz.py           arrows, LPLC2 and GF bar visualization
+live.py            live demo + robot + CSV log
+record.py          record clips for the benchmark
+benchmark.py       compare detectors → CSV + Markdown table
+tests/selftest.py  check it works without a camera
+tests/fake_esp32_stream.py  fake ESP32 camera server
+demo/              synthetic demo video (fly vs frame differencing)
 ```
 
-감지기 이름: `fly`, `fly_hand`(손 가중치 강제), `fly_noego`(자기운동 억제 끔), `fly_noinh`(LPi 억제 끔), `framediff`, `mobilenet`.
+Detector names: `fly`, `fly_hand` (force hand weights), `fly_noego` (ego-motion suppression off), `fly_noinh` (LPi inhibition off), `framediff`, `mobilenet`.
 
-## 문제 해결
-- `ModuleNotFoundError: cv2` → 가상환경 활성화(`source .venv/bin/activate`) 했는지 확인 후 `pip install -r requirements.txt`
-- 웹캠 검은 화면 → `--source 1` 시도, Mac 카메라 권한 확인
-- ESP32 스트림 `no frame` → 브라우저에서 `http://<IP>:81/stream`이 열리는지 먼저 확인. 다른 브라우저 탭에서 스트림을 보고 있으면 닫기(ESP32는 동시 접속 1개)
-- 창이 안 뜨는 환경 → `--no-window --save-video out.mp4`
+## Troubleshooting
+- `ModuleNotFoundError: cv2` → make sure the virtual environment is active (`source .venv/bin/activate`), then `pip install -r requirements.txt`
+- Black webcam image → try `--source 1`, check Mac camera permission
+- ESP32 stream says `no frame` → first check `http://<IP>:81/stream` opens in a browser. Close any other browser tab showing the stream (the ESP32 allows one client at a time)
+- No display available → `--no-window --save-video out.mp4`
