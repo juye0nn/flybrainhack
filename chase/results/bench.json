@@ -1,0 +1,386 @@
+{
+ "tuned": {
+  "fly": {
+   "size_ref": 14,
+   "grid": {
+    "10": 17.4825,
+    "14": 18.791249999999998,
+    "18": 16.9675,
+    "25": 18.34875,
+    "35": 12.5125
+   }
+  },
+  "size_rate": {
+   "thr": 2.0,
+   "grid": {
+    "0.4": 12.87375,
+    "0.8": 13.248749999999998,
+    "1.2": 13.445,
+    "2.0": 13.55625,
+    "3.0": 12.46375
+   }
+  },
+  "framediff": {
+   "thr": 0.1,
+   "grid": {
+    "0.05": 11.64125,
+    "0.08": 12.879999999999999,
+    "0.1": 13.555,
+    "0.13": 13.4375,
+    "0.17": 12.96125
+   }
+  },
+  "cnn": {
+   "thr": 0.5,
+   "grid": {
+    "0.5": 16.99125,
+    "0.7": 15.173749999999998,
+    "0.85": 15.1325,
+    "0.95": 16.43375
+   }
+  }
+ },
+ "prey": {
+  "fly": {
+   "n": 40,
+   "escape_rate": 0.025,
+   "capture_rate": 0.975,
+   "survival_mean": 17.055500000000002,
+   "survival_sem": 0.5187101791945093,
+   "triggers_per_min": 18.029374688516903,
+   "false_alarms_per_min": 2.286652399519217,
+   "latency_median_s": 0.46999999999999975,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.7343471621300148,
+   "side_accuracy": 0.984251968503937,
+   "prey_ms_per_step": 0.12054948699112249,
+   "hunter_ms_per_step": 0.1359813727232552
+  },
+  "fly_rewired": {
+   "n": 40,
+   "escape_rate": 0.0,
+   "capture_rate": 1.0,
+   "survival_mean": 11.107000000000001,
+   "survival_sem": 0.5430916010945918,
+   "triggers_per_min": 0.9453497794183847,
+   "false_alarms_per_min": 0.0,
+   "latency_median_s": 2.28,
+   "detected_frac": 0.15,
+   "trigger_dist_median_m": 0.29779134996175805,
+   "side_accuracy": 0.4,
+   "prey_ms_per_step": 0.1104082114418931,
+   "hunter_ms_per_step": 0.11622585933577231
+  },
+  "size_rate": {
+   "n": 40,
+   "escape_rate": 0.0,
+   "capture_rate": 1.0,
+   "survival_mean": 14.0525,
+   "survival_sem": 0.40596114977692765,
+   "triggers_per_min": 28.71375200142323,
+   "false_alarms_per_min": 7.151752357231809,
+   "latency_median_s": 1.1399999999999992,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.6334664660916165,
+   "side_accuracy": 0.9933774834437086,
+   "prey_ms_per_step": 0.026139945667067243,
+   "hunter_ms_per_step": 0.10969565722280042
+  },
+  "framediff": {
+   "n": 40,
+   "escape_rate": 0.0,
+   "capture_rate": 1.0,
+   "survival_mean": 12.6325,
+   "survival_sem": 0.37028241993486605,
+   "triggers_per_min": 39.54086681179497,
+   "false_alarms_per_min": 10.567979418167425,
+   "latency_median_s": 0.6600000000000001,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.7160008448303041,
+   "side_accuracy": 0.7872340425531915,
+   "prey_ms_per_step": 0.01752150101913625,
+   "hunter_ms_per_step": 0.10490869136612871
+  },
+  "cnn": {
+   "n": 40,
+   "escape_rate": 0.025,
+   "capture_rate": 0.975,
+   "survival_mean": 16.7765,
+   "survival_sem": 0.48289399351654705,
+   "triggers_per_min": 20.028015378654665,
+   "false_alarms_per_min": 0.17882156588084525,
+   "latency_median_s": 0.6400000000000001,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.7664108100972069,
+   "side_accuracy": 1.0,
+   "prey_ms_per_step": 0.1256575357486386,
+   "hunter_ms_per_step": 0.12186154908038416
+  },
+  "null": {
+   "n": 40,
+   "escape_rate": 0.0,
+   "capture_rate": 1.0,
+   "survival_mean": 10.4055,
+   "survival_sem": 0.4695709921477972,
+   "triggers_per_min": 0.0,
+   "false_alarms_per_min": 0.0,
+   "latency_median_s": null,
+   "detected_frac": 0.0,
+   "trigger_dist_median_m": null,
+   "side_accuracy": null,
+   "prey_ms_per_step": 0.004318044411430426,
+   "hunter_ms_per_step": 0.10114250417480938
+  }
+ },
+ "hunter": {
+  "fly": {
+   "fly": {
+    "n": 40,
+    "escape_rate": 0.025,
+    "capture_rate": 0.975,
+    "survival_mean": 17.055500000000002,
+    "survival_sem": 0.5187101791945093,
+    "triggers_per_min": 18.029374688516903,
+    "false_alarms_per_min": 2.286652399519217,
+    "latency_median_s": 0.46999999999999975,
+    "detected_frac": 1.0,
+    "trigger_dist_median_m": 0.7343471621300148,
+    "side_accuracy": 0.984251968503937,
+    "prey_ms_per_step": 0.1149984201839794,
+    "hunter_ms_per_step": 0.13107364181000422
+   },
+   "null": {
+    "n": 40,
+    "escape_rate": 0.0,
+    "capture_rate": 1.0,
+    "survival_mean": 10.4055,
+    "survival_sem": 0.4695709921477972,
+    "triggers_per_min": 0.0,
+    "false_alarms_per_min": 0.0,
+    "latency_median_s": null,
+    "detected_frac": 0.0,
+    "trigger_dist_median_m": null,
+    "side_accuracy": null,
+    "prey_ms_per_step": 0.005025835114489045,
+    "hunter_ms_per_step": 0.11461769700969278
+   }
+  },
+  "fly_rewired": {
+   "fly": {
+    "n": 40,
+    "escape_rate": 0.5,
+    "capture_rate": 0.5,
+    "survival_mean": 25.478500000000004,
+    "survival_sem": 0.8365838310714929,
+    "triggers_per_min": 18.48617461781502,
+    "false_alarms_per_min": 2.943658378632965,
+    "latency_median_s": 0.33999999999999986,
+    "detected_frac": 0.85,
+    "trigger_dist_median_m": 0.7545946585835113,
+    "side_accuracy": 0.9281437125748503,
+    "prey_ms_per_step": 0.11179673688501897,
+    "hunter_ms_per_step": 0.1531753591143016
+   },
+   "null": {
+    "n": 40,
+    "escape_rate": 0.5,
+    "capture_rate": 0.5,
+    "survival_mean": 24.2685,
+    "survival_sem": 1.1806768783310873,
+    "triggers_per_min": 0.0,
+    "false_alarms_per_min": 0.0,
+    "latency_median_s": null,
+    "detected_frac": 0.0,
+    "trigger_dist_median_m": null,
+    "side_accuracy": null,
+    "prey_ms_per_step": 0.005036376922845724,
+    "hunter_ms_per_step": 0.15815248524974154
+   }
+  },
+  "proportional": {
+   "fly": {
+    "n": 40,
+    "escape_rate": 0.0,
+    "capture_rate": 1.0,
+    "survival_mean": 16.598999999999997,
+    "survival_sem": 0.39545361814322055,
+    "triggers_per_min": 17.711910356045546,
+    "false_alarms_per_min": 2.259172239291524,
+    "latency_median_s": 0.5999999999999992,
+    "detected_frac": 1.0,
+    "trigger_dist_median_m": 0.7174423431613619,
+    "side_accuracy": 0.9910714285714286,
+    "prey_ms_per_step": 0.10883950989405507,
+    "hunter_ms_per_step": 0.0024676405377060955
+   },
+   "null": {
+    "n": 40,
+    "escape_rate": 0.0,
+    "capture_rate": 1.0,
+    "survival_mean": 10.392,
+    "survival_sem": 0.4691076088894196,
+    "triggers_per_min": 0.0,
+    "false_alarms_per_min": 0.0,
+    "latency_median_s": null,
+    "detected_frac": 0.0,
+    "trigger_dist_median_m": null,
+    "side_accuracy": null,
+    "prey_ms_per_step": 0.004698410583325917,
+    "hunter_ms_per_step": 0.002447964880467988
+   }
+  },
+  "stealth": {
+   "fly": {
+    "n": 40,
+    "escape_rate": 0.375,
+    "capture_rate": 0.625,
+    "survival_mean": 23.097500000000004,
+    "survival_sem": 0.9936300161399911,
+    "triggers_per_min": 21.10618032254573,
+    "false_alarms_per_min": 1.948262799004221,
+    "latency_median_s": 0.6099999999999994,
+    "detected_frac": 0.95,
+    "trigger_dist_median_m": 0.7545218360147159,
+    "side_accuracy": 0.9581151832460733,
+    "prey_ms_per_step": 0.110699699936854,
+    "hunter_ms_per_step": 0.0015282611691752974
+   },
+   "null": {
+    "n": 40,
+    "escape_rate": 0.425,
+    "capture_rate": 0.575,
+    "survival_mean": 20.326999999999998,
+    "survival_sem": 1.4788210047543158,
+    "triggers_per_min": 0.0,
+    "false_alarms_per_min": 0.0,
+    "latency_median_s": null,
+    "detected_frac": 0.0,
+    "trigger_dist_median_m": null,
+    "side_accuracy": null,
+    "prey_ms_per_step": 0.0048524005915136035,
+    "hunter_ms_per_step": 0.0014326827708220262
+   }
+  }
+ },
+ "stealth": {
+  "fly": {
+   "n": 40,
+   "escape_rate": 0.375,
+   "capture_rate": 0.625,
+   "survival_mean": 23.097500000000004,
+   "survival_sem": 0.9936300161399911,
+   "triggers_per_min": 21.10618032254573,
+   "false_alarms_per_min": 1.948262799004221,
+   "latency_median_s": 0.6099999999999994,
+   "detected_frac": 0.95,
+   "trigger_dist_median_m": 0.7545218360147159,
+   "side_accuracy": 0.9581151832460733,
+   "prey_ms_per_step": 0.10527805483554505,
+   "hunter_ms_per_step": 0.0014891926670973772
+  },
+  "size_rate": {
+   "n": 40,
+   "escape_rate": 0.025,
+   "capture_rate": 0.975,
+   "survival_mean": 17.887999999999998,
+   "survival_sem": 0.7110396144613417,
+   "triggers_per_min": 24.65339892665474,
+   "false_alarms_per_min": 5.618291592128802,
+   "latency_median_s": 0.9000000000000012,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.6484364442656686,
+   "side_accuracy": 1.0,
+   "prey_ms_per_step": 0.026537724775680928,
+   "hunter_ms_per_step": 0.001379265947771023
+  },
+  "framediff": {
+   "n": 40,
+   "escape_rate": 0.075,
+   "capture_rate": 0.925,
+   "survival_mean": 17.282999999999998,
+   "survival_sem": 0.7783930027092141,
+   "triggers_per_min": 40.53115778510676,
+   "false_alarms_per_min": 12.844992188856104,
+   "latency_median_s": 0.7099999999999991,
+   "detected_frac": 1.0,
+   "trigger_dist_median_m": 0.7545210587812978,
+   "side_accuracy": 0.8095238095238095,
+   "prey_ms_per_step": 0.02153949165416585,
+   "hunter_ms_per_step": 0.0016055573272688514
+  },
+  "cnn": {
+   "n": 40,
+   "escape_rate": 0.15,
+   "capture_rate": 0.85,
+   "survival_mean": 19.234,
+   "survival_sem": 0.9007544416224458,
+   "triggers_per_min": 18.404907975460123,
+   "false_alarms_per_min": 0.0,
+   "latency_median_s": 0.7100000000000004,
+   "detected_frac": 0.95,
+   "trigger_dist_median_m": 0.7693860204885405,
+   "side_accuracy": 1.0,
+   "prey_ms_per_step": 0.14228101159696044,
+   "hunter_ms_per_step": 0.0017609093765476604
+  },
+  "null": {
+   "n": 40,
+   "escape_rate": 0.425,
+   "capture_rate": 0.575,
+   "survival_mean": 20.326999999999998,
+   "survival_sem": 1.4788210047543158,
+   "triggers_per_min": 0.0,
+   "false_alarms_per_min": 0.0,
+   "latency_median_s": null,
+   "detected_frac": 0.0,
+   "trigger_dist_median_m": null,
+   "side_accuracy": null,
+   "prey_ms_per_step": 0.004528181420001921,
+   "hunter_ms_per_step": 0.0016344534732442282
+  }
+ },
+ "info": {
+  "prey_fly": {
+   "neurons": 351,
+   "fitted_params": 12
+  },
+  "prey_fly_rewired": {
+   "neurons": 351,
+   "fitted_params": 12
+  },
+  "prey_size_rate": {
+   "neurons": 0,
+   "fitted_params": 1
+  },
+  "prey_framediff": {
+   "neurons": 0,
+   "fitted_params": 1
+  },
+  "prey_cnn": {
+   "neurons": 0,
+   "fitted_params": 651
+  },
+  "prey_null": {
+   "neurons": 0,
+   "fitted_params": 0
+  },
+  "hunter_fly": {
+   "neurons": 265,
+   "fitted_params": 1
+  },
+  "hunter_fly_rewired": {
+   "neurons": 265,
+   "fitted_params": 1
+  },
+  "hunter_proportional": {
+   "neurons": 0,
+   "fitted_params": 1
+  },
+  "hunter_stealth": {
+   "neurons": 0,
+   "fitted_params": 3
+  }
+ },
+ "seconds": 84.09476566314697,
+ "trials": 40
+}
